@@ -40,6 +40,11 @@ export default async function Diagnostico() {
     try {
       const { error } = await createClient(url.replace(/\/$/, ""), servicio, { auth: { persistSession: false } }).from("tiendas").select("id").limit(1);
       prueba = error ? `error: ${error.message}` : "conectó y leyó la tabla tiendas ✓";
+      if (error?.message.includes("fetch failed")) {
+        // Ver si el servidor de Supabase responde siquiera (proyecto pausado, borrado o caído)
+        const r = await fetch(url.replace(/\/$/, "") + "/auth/v1/health", { headers: { apikey: anon ?? "" } }).catch((e) => e as Error);
+        prueba += r instanceof Error ? ` · Supabase no responde (${(r.cause as { code?: string })?.code ?? r.message}): revisa si el proyecto está pausado` : ` · Supabase responde ${r.status}`;
+      }
       pruebaOk = !error;
     } catch (e) {
       prueba = `error: ${(e as Error).message}`;
