@@ -34,11 +34,16 @@ const porId = <T extends { id: string }>(actuales: T[], nuevos: T[]) => {
 };
 
 export const archivo: Almacen = {
-  async leer(tiendaId) {
+  async leer(tiendaId, desde = "") {
     const db = await cargar();
-    if (!tiendaId) return db;
-    const de = <T extends { tiendaId: string }>(xs: T[]) => xs.filter((x) => x.tiendaId === tiendaId);
-    return { ...db, productos: de(db.productos), pedidos: de(db.pedidos), pauta: de(db.pauta), pedidosShopify: de(db.pedidosShopify ?? []) };
+    const de = <T extends { tiendaId: string }>(xs: T[]) => (tiendaId ? xs.filter((x) => x.tiendaId === tiendaId) : xs);
+    return {
+      ...db,
+      productos: de(db.productos),
+      pedidos: de(db.pedidos).filter((p) => p.creadoEn >= desde),
+      pauta: de(db.pauta).filter((p) => p.fecha >= desde),
+      pedidosShopify: de(db.pedidosShopify ?? []).filter((p) => p.creadoEn >= desde),
+    };
   },
   async leerConfig() {
     const { tiendas, meta } = await cargar();

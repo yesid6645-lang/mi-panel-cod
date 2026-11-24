@@ -16,7 +16,7 @@ const VISTAS = [
 export default async function Mapa({ searchParams }: { searchParams: Promise<{ mes?: string; por?: string; producto?: string }> }) {
   const sp = await searchParams;
   const { mes, periodo } = periodoDesdeParams(sp);
-  const { db, tienda } = await leerTienda();
+  const { db, tienda } = await leerTienda(periodo.desde);
   const por = VISTAS.some(([k]) => k === sp.por) ? sp.por! : "provincia";
   const pedidos = sp.producto ? db.pedidos.filter((p) => p.productoId === sp.producto) : db.pedidos;
   const filas = porZona(pedidos, periodo, (p) => (por === "provincia" ? p.provincia : por === "ciudad" ? p.ciudad : p.transportadora));

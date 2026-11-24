@@ -11,9 +11,10 @@ export const dynamic = "force-dynamic";
 const campo = "w-24 rounded-lg border border-gray-200 px-2 py-1.5 text-right text-sm tabular-nums";
 
 export default async function Costos() {
-  const { db, tienda } = await leerTienda();
-  const crudos = tienda ? (await leer(tienda.id)).pedidos : [];
   const { periodo } = periodoDesdeParams({});
+  const { db, tienda } = await leerTienda(periodo.desde);
+  const hace60 = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+  const crudos = tienda ? (await leer(tienda.id, hace60)).pedidos : [];
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">

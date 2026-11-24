@@ -5,8 +5,12 @@ import type { BaseDatos, ConexionMeta, Gestion, PautaDia, Pedido, PedidoShopify,
  * Supabase. Las pantallas no saben cuál se usa.
  */
 export interface Almacen {
-  /** Todo, o solo los productos/pedidos/pauta de una tienda (tiendas, Meta y gestiones siempre van completos). */
-  leer(tiendaId?: string): Promise<BaseDatos>;
+  /**
+   * Todo, o solo los productos/pedidos/pauta de una tienda (tiendas, Meta y
+   * gestiones siempre van completos). Con `desde` (YYYY-MM-DD) solo trae
+   * pedidos y pauta desde esa fecha: las pantallas nunca necesitan todo el historial.
+   */
+  leer(tiendaId?: string, desde?: string): Promise<BaseDatos>;
   /** Solo tiendas y conexión de Meta, para el menú. */
   leerConfig(): Promise<Pick<BaseDatos, "tiendas" | "meta">>;
   guardarTienda(t: Tienda): Promise<void>;

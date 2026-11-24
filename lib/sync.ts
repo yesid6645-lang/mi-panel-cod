@@ -16,7 +16,8 @@ export interface ResultadoSync {
  * llamadas separadas: en Netlify cada llamada tiene un límite de ~10 segundos.
  */
 export async function actualizar(tiendaId: string, per: Periodo, fuente: "dropi" | "meta" | "shopify" | "todo" = "todo"): Promise<ResultadoSync> {
-  const db = await leer(tiendaId);
+  // Solo lo del rango: es lo único que Dropi devuelve para comparar estados
+  const db = await leer(tiendaId, per.desde);
   const tienda = db.tiendas.find((t) => t.id === tiendaId);
   if (!tienda) return { dropi: { ok: false, error: "Esa tienda no existe." } };
   const ahora = new Date().toISOString();

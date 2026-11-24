@@ -30,6 +30,6 @@ export async function clienteAuth() {
 
 export async function usuarioActual(): Promise<string | null> {
   if (!authActiva()) return null;
-  const { data } = await (await clienteAuth()).auth.getUser();
-  return data.user?.email ?? null;
+  const { data } = await (await clienteAuth()).auth.getClaims();
+  return (data?.claims?.email as string | undefined) ?? null;
 }

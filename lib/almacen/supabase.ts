@@ -18,13 +18,16 @@ function revisar<T>(r: { data: T | null; error: { message: string } | null }): T
   return r.data as T;
 }
 
-/** PostgREST devuelve máximo 1000 filas por consulta: se pide por páginas. */
-async function todas<T>(tabla: string, filtro?: [string, string]): Promise<T[]> {
+type Filtro = { tienda?: string; desde?: [columna: string, fecha: string] };
+
+/** PostgREST devuelve máximo 1000 filas por consulta: se pide por páginas (ordenadas, para no saltar filas). */
+async function todas<T>(tabla: string, f: Filtro = {}): Promise<T[]> {
   const out: T[] = [];
   const tam = 1000;
   for (let i = 0; ; i += tam) {
-    let q = db().from(tabla).select("datos").range(i, i + tam - 1);
-    if (filtro) q = q.eq(filtro[0], filtro[1]);
+    let q = db().from(tabla).select("datos").order(tabla === "pauta" ? "fecha" : "id").range(i, i + tam - 1);
+    if (f.tienda) q = q.eq("tienda_id", f.tienda);
+    if (f.desde) q = q.gte(f.desde[0], f.desde[1]);
     const filas = revisar(await q) as { datos: T }[];
     out.push(...filas.map((f) => f.datos));
     if (filas.length < tam) return out;
@@ -44,17 +47,17 @@ async function leerMeta() {
 }
 
 export const supabase: Almacen = {
-  async leer(tiendaId) {
-    const filtro: [string, string] | undefined = tiendaId ? ["tienda_id", tiendaId] : undefined;
+  async leer(tiendaId, desde) {
+    const tienda = tiendaId;
     const [tiendas, productos, pedidos, pauta, gestiones, meta, pedidosShopify] = await Promise.all([
       todas<Tienda>("tiendas"),
-      todas<Producto>("productos", filtro),
-      todas<Pedido>("pedidos", filtro),
-      todas<PautaDia>("pauta", filtro),
+      todas<Producto>("productos", { tienda }),
+      todas<Pedido>("pedidos", { tienda, desde: desde ? ["creado_en", desde] : undefined }),
+      todas<PautaDia>("pauta", { tienda, desde: desde ? ["fecha", desde] : undefined }),
       db().from("gestiones").select("pedido_id, datos").then(revisar) as Promise<{ pedido_id: string; datos: Gestion }[]>,
       leerMeta(),
       // Tabla agregada después: si aún no existe, sigue sin Shopify
-      todas<PedidoShopify>("shopify", filtro).catch(() => [] as PedidoShopify[]),
+      todas<PedidoShopify>("shopify", { tienda, desde: desde ? ["creado_en", desde] : undefined }).catch(() => [] as PedidoShopify[]),
     ]);
     return { tiendas, productos, pedidos, pauta, pedidosShopify, gestiones: Object.fromEntries(gestiones.map((g) => [g.pedido_id, g.datos])), meta };
   },

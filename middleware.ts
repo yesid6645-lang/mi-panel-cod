@@ -19,10 +19,11 @@ export async function middleware(req: NextRequest) {
       },
     },
   });
-  const { data } = await supabase.auth.getUser();
+  // getClaims verifica la sesión localmente (sin ir a Supabase en cada clic) cuando el proyecto usa claves de firma nuevas
+  const { data } = await supabase.auth.getClaims();
 
   const permitidos = (process.env.CORREOS_PERMITIDOS ?? "").split(",").map((c) => c.trim().toLowerCase()).filter(Boolean);
-  const correo = data.user?.email?.toLowerCase();
+  const correo = (data?.claims?.email as string | undefined)?.toLowerCase();
   const autorizado = !!correo && (permitidos.length === 0 || permitidos.includes(correo));
 
   if (req.nextUrl.pathname.startsWith("/login") || req.nextUrl.pathname.startsWith("/diagnostico")) return res;

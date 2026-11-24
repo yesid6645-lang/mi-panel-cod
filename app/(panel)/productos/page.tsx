@@ -28,7 +28,7 @@ const signo = (x: number): Color => (x > 0 ? "excelente" : x < 0 ? "malo" : "sin
 
 export default async function Productos({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
   const { mes, periodo } = periodoDesdeParams(await searchParams);
-  const { db, tienda } = await leerTienda();
+  const { db, tienda } = await leerTienda(mismoTramoMesAnterior(periodo).desde);
   const total = resumen(db.pedidos, db.pauta, periodo);
   const previo = resumen(db.pedidos, db.pauta, mismoTramoMesAnterior(periodo));
 

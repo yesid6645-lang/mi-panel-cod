@@ -28,14 +28,14 @@ export function vista(db: BaseDatos, tiendaId: string): BaseDatos {
 }
 
 /**
- * Para las pantallas: la tienda elegida en el menú (cookie) y sus datos.
- * También deja fijada la moneda con la que se formatean los montos.
+ * Para las pantallas: la tienda elegida en el menú (cookie) y sus datos desde
+ * `desde` (YYYY-MM-DD). También deja fijada la moneda de los montos.
  */
-export async function leerTienda(): Promise<{ db: BaseDatos; tienda: Tienda | null; tiendas: Tienda[] }> {
+export async function leerTienda(desde: string): Promise<{ db: BaseDatos; tienda: Tienda | null; tiendas: Tienda[] }> {
   const config = await leerConfig();
   const elegida = (await cookies()).get(COOKIE_TIENDA)?.value;
   const tienda = config.tiendas.find((t) => t.id === elegida) ?? config.tiendas[0] ?? null;
-  const completa = tienda ? await leer(tienda.id) : { ...config, productos: [], pedidos: [], pauta: [] };
+  const completa = tienda ? await leer(tienda.id, desde) : { ...config, productos: [], pedidos: [], pauta: [] };
   fijarMoneda(tienda?.moneda ?? "USD");
   return { db: tienda ? vista(completa, tienda.id) : { ...completa, productos: [], pedidos: [], pauta: [] }, tienda, tiendas: completa.tiendas };
 }

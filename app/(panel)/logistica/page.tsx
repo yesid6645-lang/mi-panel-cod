@@ -48,7 +48,8 @@ const url = (sp: Params, cambios: Partial<Params>) => {
 export default async function Logistica({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
   const tab = sp.tab === "ordenes" || sp.tab === "shopify" ? sp.tab : "alertas";
-  const { db, tienda } = await leerTienda();
+  // Alertas y órdenes: los últimos 90 días alcanzan (lo más viejo ya terminó)
+  const { db, tienda } = await leerTienda(new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10));
   const hoy = new Date().toISOString().slice(0, 10);
   const todas = alertas(db.pedidos, db.gestiones);
   // Pedidos de Shopify (últimos 30 días, no cancelados) que no aparecen en Dropi

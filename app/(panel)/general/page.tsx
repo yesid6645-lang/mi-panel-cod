@@ -22,7 +22,7 @@ const CAMPOS = ["ingresos", "facturacionEntregada", "esperada", "confirmada", "p
 
 export default async function General({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
   const { mes, periodo } = periodoDesdeParams(await searchParams);
-  const db = await leer();
+  const db = await leer(undefined, mismoTramoMesAnterior(periodo).desde);
   const tiendas = db.tiendas.map((t) => {
     const v = vista(db, t.id);
     return {

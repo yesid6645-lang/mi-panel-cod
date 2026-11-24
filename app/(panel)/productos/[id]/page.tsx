@@ -57,7 +57,7 @@ export default async function DetalleProducto({
   const { mes, periodo } = periodoDesdeParams(sp);
   const tab = PESTANAS.some(([k]) => k === sp.tab) ? sp.tab! : "resumen";
 
-  const { db, tienda } = await leerTienda();
+  const { db, tienda } = await leerTienda(mismoTramoMesAnterior(periodo).desde);
   const producto = db.productos.find((p) => p.id === id);
   if (!producto) notFound();
   const pedidos = db.pedidos.filter((p) => p.productoId === id);

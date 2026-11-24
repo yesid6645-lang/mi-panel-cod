@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { archivo } from "./almacen/archivo";
 import { supabase } from "./almacen/supabase";
 
@@ -6,8 +7,9 @@ import { supabase } from "./almacen/supabase";
 export const usaSupabase = () => !!(process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim());
 const almacen = () => (usaSupabase() ? supabase : archivo);
 
-export const leer = (tiendaId?: string) => almacen().leer(tiendaId);
-export const leerConfig = () => almacen().leerConfig();
+export const leer = (tiendaId?: string, desde?: string) => almacen().leer(tiendaId, desde);
+// Una sola lectura por petición aunque la pidan el menú y la pantalla
+export const leerConfig = cache(() => almacen().leerConfig());
 export const guardarTienda: typeof archivo.guardarTienda = (t) => almacen().guardarTienda(t);
 export const eliminarTienda: typeof archivo.eliminarTienda = (id) => almacen().eliminarTienda(id);
 export const guardarProductos: typeof archivo.guardarProductos = (ps) => almacen().guardarProductos(ps);

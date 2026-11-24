@@ -11,7 +11,8 @@ const campo = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-
 
 export default async function Configuracion({ searchParams }: { searchParams: Promise<{ error?: string; conectado?: string; nueva?: string }> }) {
   const sp = await searchParams;
-  const { db, tienda, tiendas } = await leerTienda();
+  // Aquí no se necesitan pedidos, solo productos y conexiones
+  const { db, tienda, tiendas } = await leerTienda("9999-12-31");
   const dias = diasParaVencer(db.meta);
 
   let campanas: Campana[] = [];

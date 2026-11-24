@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
   const { mes, periodo } = periodoDesdeParams(await searchParams);
-  const { db, tienda } = await leerTienda();
+  const { db, tienda } = await leerTienda(mismoTramoMesAnterior(periodo).desde);
   const r = resumen(db.pedidos, db.pauta, periodo);
   const previo = resumen(db.pedidos, db.pauta, mismoTramoMesAnterior(periodo));
   const serie = serieDiaria(db.pedidos, db.pauta, periodo);
