@@ -5,6 +5,7 @@ import { periodoDesdeParams, mismoTramoMesAnterior, ventana } from "@/lib/period
 import { estadoActual } from "@/lib/analisis";
 import { alertas } from "@/lib/alertas";
 import { cruzar, resumenShopify } from "@/lib/shopify";
+import { confirmacion, conVolty } from "@/lib/volty";
 import { ventasDelPeriodo } from "@/lib/metrics";
 import { dinero, pct, veces, simboloMoneda } from "@/lib/formato";
 import { Kpi } from "@/components/Kpi";
@@ -22,7 +23,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const previo = resumen(db.pedidos, db.pauta, mismoTramoMesAnterior(periodo));
   const serie = serieDiaria(db.pedidos, db.pauta, periodo);
   const e = estadoActual(db.pedidos, periodo);
-  const pendientes = alertas(db.pedidos, db.gestiones).filter((a) => a.bandeja !== "finalizada").length;
+  const vc = conVolty(db.pedidos, db.pedidosVolty ?? []);
+  const pendientes = alertas(vc.pedidos, db.gestiones).filter((a) => a.bandeja !== "finalizada").length + vc.novedadesSinDropi.length;
 
   const productos = db.productos.map((p) => {
     const ped = db.pedidos.filter((x) => x.productoId === p.id);
@@ -119,6 +121,28 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <Link href="/logistica" className="inline-block rounded-xl border border-gray-200 px-4 py-2 text-sm hover:bg-gray-50">Ir a Gestión logística →</Link>
         </div>
       </section>
+
+      {tienda?.voltyResumen && (() => {
+        const c = confirmacion(tienda.voltyResumen);
+        const r = tienda.voltyResumen;
+        return (
+          <section className="tarjeta grid gap-4 p-5 md:grid-cols-5">
+            <div>
+              <div className="etiqueta">VoltyChat</div>
+              <h2 className="font-semibold">Confirmación de pedidos</h2>
+              <p className="text-xs text-gray-500">{r.desde} → {r.hasta} · {r.conversacionesNuevas} chats nuevos{r.sinLeer ? ` · ${r.sinLeer} sin leer` : ""}</p>
+            </div>
+            <div><div className="text-xs text-gray-500">Tasa de confirmación</div><div className="text-2xl font-semibold text-emerald-600">{pct(c.tasa)}</div><div className="text-xs text-gray-400">{c.confirmados} confirmados de {c.confirmados + c.cancelados}</div></div>
+            <div><div className="text-xs text-gray-500">Por confirmar</div><div className={`text-2xl font-semibold ${c.porConfirmar ? "text-amber-600" : ""}`}>{c.porConfirmar}</div></div>
+            <div><div className="text-xs text-gray-500">Cancelados</div><div className="text-2xl font-semibold text-red-500">{c.cancelados}</div></div>
+            <div>
+              <div className="text-xs text-gray-500">En novedad</div>
+              <div className={`text-2xl font-semibold ${c.novedad ? "text-red-500" : ""}`}>{c.novedad}</div>
+              {c.novedad > 0 && <Link href="/logistica" className="text-xs text-blue-600 hover:underline">Gestionar →</Link>}
+            </div>
+          </section>
+        );
+      })()}
 
       {shop && (
         <section className="tarjeta grid gap-4 p-5 md:grid-cols-4">

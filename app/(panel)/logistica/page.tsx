@@ -6,6 +6,8 @@ import { dinero } from "@/lib/formato";
 import { BotonActualizar } from "@/components/BotonActualizar";
 import { cambiarGestion } from "./acciones";
 import { cruzar } from "@/lib/shopify";
+import { conVolty, NOMBRE_ESTADO } from "@/lib/volty";
+import { numeroWhatsapp } from "@/lib/paises";
 import type { PedidoShopify } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -51,7 +53,9 @@ export default async function Logistica({ searchParams }: { searchParams: Promis
   // Alertas y órdenes: los últimos 90 días alcanzan (lo más viejo ya terminó)
   const { db, tienda } = await leerTienda(new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10));
   const hoy = new Date().toISOString().slice(0, 10);
-  const todas = alertas(db.pedidos, db.gestiones);
+  // VoltyChat: cada pedido de Dropi con su pedido en VoltyChat; si allá está en novedad, cuenta como novedad aquí
+  const { pedidos, novedadesSinDropi: voltySinDropi } = conVolty(db.pedidos, db.pedidosVolty ?? []);
+  const todas = alertas(pedidos, db.gestiones);
   // Pedidos de Shopify (últimos 30 días, no cancelados) que no aparecen en Dropi
   const hace30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const sinDropi = cruzar((db.pedidosShopify ?? []).filter((x) => !x.cancelado && x.creadoEn.slice(0, 10) >= hace30), db.pedidos)
@@ -87,9 +91,21 @@ export default async function Logistica({ searchParams }: { searchParams: Promis
         ))}
       </nav>
 
-      {tab === "alertas" && <Alertas todas={todas} sp={sp} transportadoras={transportadoras} />}
-      {tab === "ordenes" && <Ordenes pedidos={db.pedidos} sp={sp} transportadoras={transportadoras} />}
-      {tab === "shopify" && <SinDropi pedidos={sinDropi} />}
+      {tab === "alertas" && <Alertas todas={todas} sp={sp} transportadoras={transportadoras} pais={tienda?.pais ?? "EC"} />}
+      {tab === "alertas" && voltySinDropi.length > 0 && (
+        <section className="tarjeta space-y-2 p-4">
+          <h2 className="font-semibold">Novedades en VoltyChat que no encontramos en Dropi ({voltySinDropi.length})</h2>
+          <p className="text-xs text-gray-500">Revisa estos pedidos directamente en VoltyChat (el teléfono no coincide con ningún pedido de Dropi de esas fechas).</p>
+          {voltySinDropi.map((v) => (
+            <div key={v.id} className="flex flex-wrap justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm">
+              <span><b>VoltyChat #{v.numero}</b>{v.referencia ? ` · Shopify ${v.referencia}` : ""} · {v.cliente}</span>
+              <span className="text-gray-600">{v.transportadora} · {v.ciudad} · {v.creadoEn.slice(0, 10)}</span>
+            </div>
+          ))}
+        </section>
+      )}
+      {tab === "ordenes" && <Ordenes pedidos={pedidos} sp={sp} transportadoras={transportadoras} />}
+      {tab === "shopify" && <SinDropi pedidos={sinDropi} pais={tienda?.pais ?? "EC"} />}
     </div>
   );
 }
@@ -121,7 +137,7 @@ function Filtros({ sp, transportadoras, conGrupo }: { sp: Params; transportadora
   );
 }
 
-function Alertas({ todas, sp, transportadoras }: { todas: Alerta[]; sp: Params; transportadoras: string[] }) {
+function Alertas({ todas, sp, transportadoras, pais }: { todas: Alerta[]; sp: Params; transportadoras: string[]; pais: string }) {
   const bandeja = BANDEJAS.some(([k]) => k === sp.bandeja) ? sp.bandeja! : "porAtender";
   const filtradas = todas
     .filter((a) => bandeja === "todas" || a.bandeja === bandeja)
@@ -171,10 +187,15 @@ function Alertas({ todas, sp, transportadoras }: { todas: Alerta[]; sp: Params; 
               <div className={`text-xs ${a.dias >= 4 ? "text-red-500" : "text-amber-600"}`}>{a.dias} días en este estado</div>
               <div className="text-xs text-gray-500">{a.tipo ? REGLAS[a.tipo].titulo : "Cerrada por Dropi"}</div>
               {a.tipo === "novedad" && a.pedido.novedad && <div className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">{a.pedido.novedad}</div>}
+              {a.pedido.volty && (
+                <div className="mt-1 text-xs text-violet-700">
+                  VoltyChat #{a.pedido.volty.numero}{a.pedido.volty.referencia ? ` · ${a.pedido.volty.referencia}` : ""} · {NOMBRE_ESTADO[a.pedido.volty.estado] ?? a.pedido.volty.estado}
+                </div>
+              )}
               {a.gestion.nota && <div className="mt-1 text-xs italic text-gray-500">“{a.gestion.nota}”</div>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <a href={linkWhatsapp(a.pedido, a.tipo)} target="_blank" rel="noreferrer" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700 hover:bg-emerald-100">
+              <a href={linkWhatsapp(a.pedido, a.tipo, pais)} target="_blank" rel="noreferrer" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700 hover:bg-emerald-100">
                 WhatsApp
               </a>
               <form action={cambiarGestion} className="flex gap-1">
@@ -190,7 +211,7 @@ function Alertas({ todas, sp, transportadoras }: { todas: Alerta[]; sp: Params; 
         ))}
       </div>
       <p className="text-xs text-gray-400">
-        Reglas: novedad sin solucionar · {REGLAS.oficina.dias}+ días en agencia · {REGLAS.estancado.dias}+ días sin movimiento en tránsito · {REGLAS.sinDespachar.dias}+ días sin despachar.
+        Reglas: novedad sin solucionar (en Dropi o en VoltyChat) · {REGLAS.oficina.dias}+ días en agencia · {REGLAS.estancado.dias}+ días sin movimiento en tránsito · {REGLAS.sinDespachar.dias}+ días sin despachar.
       </p>
     </div>
   );
@@ -238,10 +259,9 @@ function Ordenes({ pedidos, sp, transportadoras }: { pedidos: Pedido[]; sp: Para
   );
 }
 
-function SinDropi({ pedidos }: { pedidos: PedidoShopify[] }) {
+function SinDropi({ pedidos, pais }: { pedidos: PedidoShopify[]; pais: string }) {
   const wa = (p: PedidoShopify) => {
-    const tel = p.telefono.replace(/\D/g, "");
-    const numero = tel.length === 9 ? "593" + tel : tel.replace(/^0/, "593");
+    const numero = numeroWhatsapp(p.telefono, pais);
     const texto = `Hola ${p.cliente.split(" ")[0] || ""} 👋 Recibimos tu pedido ${p.numero} (${p.productos}). ¿Nos confirmas tu dirección para despacharlo hoy?`;
     return `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
   };

@@ -4,8 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ResultadoSync } from "@/lib/sync";
 
-type Fuente = "dropi" | "meta" | "shopify";
-const NOMBRE: Record<Fuente, string> = { dropi: "Dropi", meta: "Meta", shopify: "Shopify" };
+type Fuente = "dropi" | "meta" | "shopify" | "volty";
+const NOMBRE: Record<Fuente, string> = { dropi: "Dropi", meta: "Meta", shopify: "Shopify", volty: "VoltyChat" };
 const plata = (x: number) => x.toLocaleString("es-CO", { maximumFractionDigits: 2 });
 
 /**
@@ -20,7 +20,7 @@ export function BotonActualizar({ tiendaId, desde, hasta, ultima }: { tiendaId?:
   async function actualizar() {
     const total: ResultadoSync = {};
     setRes(null);
-    for (const fuente of ["dropi", "meta", "shopify"] as Fuente[]) {
+    for (const fuente of ["dropi", "volty", "meta", "shopify"] as Fuente[]) {
       setPaso(fuente);
       try {
         const r = await fetch("/api/actualizar", { method: "POST", body: JSON.stringify({ tiendaId, desde, hasta, fuente }) });
@@ -66,6 +66,11 @@ export function BotonActualizar({ tiendaId, desde, hasta, ultima }: { tiendaId?:
       {m?.ok && !!m.gastoSinAsignar && (
         <span className="text-xs text-amber-600">
           {plata(m.gastoSinAsignar)} de campañas sin producto ({m.campanasSinAsignar?.join(", ")}). Asígnalas en Tiendas y conexiones.
+        </span>
+      )}
+      {res?.volty && (
+        <span className={`text-xs ${res.volty.ok ? (res.volty.omitido ? "text-gray-400" : "text-emerald-600") : res.volty.omitido ? "text-gray-400" : "text-red-500"}`}>
+          VoltyChat: {res.volty.ok && !res.volty.omitido ? `${res.volty.pedidos} pedidos activos ✓` : res.volty.error}
         </span>
       )}
       {res?.shopify && (

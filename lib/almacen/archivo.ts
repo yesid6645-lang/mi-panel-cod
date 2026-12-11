@@ -43,6 +43,7 @@ export const archivo: Almacen = {
       pedidos: de(db.pedidos).filter((p) => p.creadoEn >= desde),
       pauta: de(db.pauta).filter((p) => p.fecha >= desde),
       pedidosShopify: de(db.pedidosShopify ?? []).filter((p) => p.creadoEn >= desde),
+      pedidosVolty: de(db.pedidosVolty ?? []).filter((p) => p.creadoEn >= desde),
     };
   },
   async leerConfig() {
@@ -57,10 +58,13 @@ export const archivo: Almacen = {
       db.pedidos = db.pedidos.filter((x) => x.tiendaId !== id);
       db.pauta = db.pauta.filter((x) => x.tiendaId !== id);
       db.pedidosShopify = (db.pedidosShopify ?? []).filter((x) => x.tiendaId !== id);
+      db.pedidosVolty = (db.pedidosVolty ?? []).filter((x) => x.tiendaId !== id);
     }),
   guardarProductos: (ps) => cambiar((db) => void (db.productos = porId(db.productos, ps))),
   guardarPedidos: (ps) => cambiar((db) => void (db.pedidos = porId(db.pedidos, ps))),
   guardarPedidosShopify: (ps) => cambiar((db) => void (db.pedidosShopify = porId(db.pedidosShopify ?? [], ps))),
+  reemplazarPedidosVolty: (tiendaId, ps) =>
+    cambiar((db) => void (db.pedidosVolty = [...(db.pedidosVolty ?? []).filter((x) => x.tiendaId !== tiendaId), ...ps])),
   reemplazarPauta: (tiendaId, desde, hasta, filas) =>
     cambiar((db) => {
       db.pauta = [...db.pauta.filter((x) => x.tiendaId !== tiendaId || x.fecha < desde || x.fecha > hasta), ...filas];

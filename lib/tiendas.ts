@@ -4,19 +4,8 @@ import { fijarMoneda } from "./formato";
 import type { BaseDatos, Tienda } from "./types";
 import { aplicarCostos } from "./costos";
 
-// Países de Dropi. Solo Ecuador está confirmado con una llamada real; si otro
-// país usa otra dirección, se corrige en Configuración → tienda.
-export const PAISES: Record<string, { nombre: string; moneda: string; dropiUrl: string }> = {
-  EC: { nombre: "Ecuador", moneda: "USD", dropiUrl: "https://api.dropi.ec" },
-  CO: { nombre: "Colombia", moneda: "COP", dropiUrl: "https://api.dropi.co" },
-  PE: { nombre: "Perú", moneda: "PEN", dropiUrl: "https://api.dropi.pe" },
-  CL: { nombre: "Chile", moneda: "CLP", dropiUrl: "https://api.dropi.cl" },
-  MX: { nombre: "México", moneda: "MXN", dropiUrl: "https://api.dropi.mx" },
-  PA: { nombre: "Panamá", moneda: "USD", dropiUrl: "https://api.dropi.pa" },
-  GT: { nombre: "Guatemala", moneda: "GTQ", dropiUrl: "https://api.dropi.gt" },
-  AR: { nombre: "Argentina", moneda: "ARS", dropiUrl: "https://api.dropi.ar" },
-  PY: { nombre: "Paraguay", moneda: "PYG", dropiUrl: "https://api.dropi.com.py" },
-};
+export { PAISES, numeroWhatsapp } from "./paises";
+import { PAISES } from "./paises";
 
 export const COOKIE_TIENDA = "tienda";
 
@@ -24,7 +13,7 @@ export const COOKIE_TIENDA = "tienda";
 export function vista(db: BaseDatos, tiendaId: string): BaseDatos {
   const de = <T extends { tiendaId: string }>(xs: T[]) => xs.filter((x) => x.tiendaId === tiendaId);
   const productos = de(db.productos);
-  return { ...db, productos, pedidos: aplicarCostos(de(db.pedidos), productos), pauta: de(db.pauta), pedidosShopify: de(db.pedidosShopify ?? []) };
+  return { ...db, productos, pedidos: aplicarCostos(de(db.pedidos), productos), pauta: de(db.pauta), pedidosShopify: de(db.pedidosShopify ?? []), pedidosVolty: de(db.pedidosVolty ?? []) };
 }
 
 /**

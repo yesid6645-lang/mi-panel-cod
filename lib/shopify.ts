@@ -75,8 +75,9 @@ export async function traerPedidosShopify(t: Tienda, desde: string, hasta: strin
 
 // ---- Cruce Shopify ↔ Dropi ------------------------------------------------
 
-const ultimos9 = (tel: string) => tel.replace(/\D/g, "").slice(-9);
-const dias = (a: string, b: string) => Math.abs(new Date(a.slice(0, 10)).getTime() - new Date(b.slice(0, 10)).getTime()) / 864e5;
+// Últimos 8 dígitos: sirve igual para Guatemala (8), Ecuador (9) y Colombia (10), con o sin código de país
+export const ultimos8 = (tel: string) => tel.replace(/\D/g, "").slice(-8);
+export const dias = (a: string, b: string) => Math.abs(new Date(a.slice(0, 10)).getTime() - new Date(b.slice(0, 10)).getTime()) / 864e5;
 
 export interface Cruce {
   shopify: PedidoShopify;
@@ -93,8 +94,8 @@ export function cruzar(shopify: PedidoShopify[], pedidos: Pedido[]): Cruce[] {
   return shopify.map((s) => {
     const idShopify = s.id.split("-").pop()!;
     let d = porOrigen.get(idShopify) ?? porOrigen.get(s.numero.replace("#", "")) ?? null;
-    if (!d && ultimos9(s.telefono).length === 9)
-      d = pedidos.find((p) => !usados.has(p.id) && ultimos9(p.telefono) === ultimos9(s.telefono) && dias(p.creadoEn, s.creadoEn) <= 3) ?? null;
+    if (!d && ultimos8(s.telefono).length === 8)
+      d = pedidos.find((p) => !usados.has(p.id) && ultimos8(p.telefono) === ultimos8(s.telefono) && dias(p.creadoEn, s.creadoEn) <= 3) ?? null;
     if (d) usados.add(d.id);
     return { shopify: s, dropi: d };
   });

@@ -51,14 +51,16 @@ export async function guardarTienda(form: FormData) {
         clientSecret: texto("shopifyClientSecret") || previo?.clientSecret,
       }
     : undefined;
+  const voltyToken = texto("voltyToken");
   if (existente) {
     Object.assign(existente, datos, { shopify });
     if (token) existente.dropiToken = token;
+    if (voltyToken) existente.voltyToken = voltyToken;
     await guardarTiendaDb(existente);
   } else {
     let id = idTienda(nombre);
     while (db.tiendas.some((t) => t.id === id)) id += "-2";
-    await guardarTiendaDb({ id, ...datos, shopify, dropiToken: token || undefined });
+    await guardarTiendaDb({ id, ...datos, shopify, dropiToken: token || undefined, voltyToken: voltyToken || undefined });
     (await cookies()).set(COOKIE_TIENDA, id, { path: "/", maxAge: 365 * 86400 });
   }
   revalidatePath("/", "layout");

@@ -135,6 +135,9 @@ function FormTienda({ tienda, meta, abierta }: { tienda: Tienda; meta?: Conexion
           <span className={`rounded-full px-2 py-1 ${tienda.cuentasMeta.length ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>
             Meta {tienda.cuentasMeta.length ? `${tienda.cuentasMeta.length} cuenta(s)` : "sin cuentas"}
           </span>
+          <span className={`rounded-full px-2 py-1 ${tienda.voltyToken ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>
+            VoltyChat {tienda.voltyToken ? "✓" : "sin conectar"}
+          </span>
           <span className={`rounded-full px-2 py-1 ${tienda.shopify?.dominio ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>
             Shopify {tienda.shopify?.dominio ? "✓" : "sin conectar"}
           </span>
@@ -199,6 +202,10 @@ function CamposTienda({ tienda, meta }: { tienda?: Tienda; meta?: ConexionMeta }
           <input name="shopifyClientSecret" type="password" autoComplete="off" placeholder={tienda?.shopify?.clientSecret ? "•••••••• guardado" : ""} className={campo} />
         </label>
       </fieldset>
+      <label className="space-y-1 text-sm md:col-span-2">
+        <span className="font-medium">Llave de VoltyChat <span className="font-normal text-gray-400">(opcional · VoltyChat → Configuración → API REST)</span></span>
+        <input name="voltyToken" type="password" autoComplete="off" placeholder={tienda?.voltyToken ? "•••••••• guardada (escribe una nueva para cambiarla)" : "vc_live_…"} className={campo} />
+      </label>
       <fieldset className="space-y-1 text-sm md:col-span-2">
         <legend className="font-medium">Cuentas publicitarias de esta tienda</legend>
         {meta ? (

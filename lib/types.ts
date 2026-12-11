@@ -32,6 +32,7 @@ export interface Pedido {
   provincia?: string;
   novedad?: string; // texto de la novedad que reporta la transportadora, si hay
   novedadResuelta?: boolean; // Dropi o la transportadora la marcó como solucionada
+  volty?: { numero: number; estado: string; referencia?: string }; // su pedido en VoltyChat, si se cruzó
   origen?: string; // de dónde llegó a Dropi (SHOPIFY, LUCIDBOT…)
   origenId?: string; // id del pedido en esa tienda (para cruzar con Shopify)
   cliente: string;
@@ -104,6 +105,31 @@ export interface PedidoShopify {
   productos: string; // "Belani x2, Gummys"
 }
 
+/** Pedido como lo ve VoltyChat (bot de confirmación y seguimiento por WhatsApp). */
+export interface PedidoVolty {
+  id: string; // `${tiendaId}-v${numero}`
+  tiendaId: string;
+  numero: number; // número del pedido en VoltyChat
+  referencia?: string; // número de Shopify, p. ej. "#1232"
+  estado: string; // pendiente_confirmacion, confirmado, en_transito, novedad, entregado…
+  creadoEn: string;
+  total: number;
+  telefono: string;
+  cliente: string;
+  ciudad: string;
+  transportadora: string;
+  productos: string;
+}
+
+/** Cifras de VoltyChat de un rango (sin datos de clientes). */
+export interface ResumenVolty {
+  desde: string;
+  hasta: string;
+  porEstado: Record<string, number>;
+  conversacionesNuevas: number;
+  sinLeer: number;
+}
+
 export interface ConexionShopify {
   dominio: string; // tienda.myshopify.com
   token?: string; // shpat_… (app creada en el admin)
@@ -121,9 +147,11 @@ export interface Tienda {
   dropiToken?: string; // token de Dropi → Mis integraciones; nunca se muestra en pantalla
   cuentasMeta: string[]; // ids act_XXXX de esta tienda
   shopify?: ConexionShopify;
+  voltyToken?: string; // llave vc_live_… de VoltyChat → Configuración → API REST
+  voltyResumen?: ResumenVolty; // cifras del período, de la última actualización
   tasaPauta?: number; // unidades de la moneda de la pauta por 1 de la tienda (p. ej. 3900 COP por USD)
   tasaUsd?: number; // unidades de la moneda de la tienda por 1 USD, para la vista general
-  ultimaActualizacion?: { dropi?: string; meta?: string; shopify?: string };
+  ultimaActualizacion?: { dropi?: string; meta?: string; shopify?: string; volty?: string };
 }
 
 export interface BaseDatos {
@@ -132,6 +160,7 @@ export interface BaseDatos {
   pedidos: Pedido[];
   pauta: PautaDia[];
   pedidosShopify?: PedidoShopify[];
+  pedidosVolty?: PedidoVolty[];
   gestiones?: Record<string, Gestion>; // por id de pedido
   meta?: ConexionMeta;
 }

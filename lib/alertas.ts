@@ -1,4 +1,5 @@
 import type { Gestion, Pedido } from "./types";
+import { numeroWhatsapp } from "./paises";
 
 // Reglas para detectar pedidos que necesitan que hagas algo. Los días se
 // cuentan desde el último movimiento que reporta Dropi.
@@ -71,9 +72,8 @@ export function alertas(pedidos: Pedido[], gestiones: Record<string, Gestion> = 
 }
 
 /** Link de WhatsApp con un mensaje listo según el tipo de alerta. */
-export function linkWhatsapp(p: Pedido, tipo: TipoAlerta | null) {
-  const tel = p.telefono.replace(/\D/g, "");
-  const numero = tel.startsWith("593") ? tel : "593" + tel.replace(/^0/, "");
+export function linkWhatsapp(p: Pedido, tipo: TipoAlerta | null, pais: string) {
+  const numero = numeroWhatsapp(p.telefono, pais);
   const nombre = p.cliente.split(" ")[0] || "";
   const producto = p.productoNombre.toLowerCase();
   const textos: Record<TipoAlerta, string> = {

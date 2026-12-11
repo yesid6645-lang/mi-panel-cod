@@ -1,5 +1,6 @@
-import { leer, guardarTienda, guardarProductos, guardarPedidos, guardarPedidosShopify, reemplazarPauta } from "./db";
+import { leer, guardarTienda, guardarProductos, guardarPedidos, guardarPedidosShopify, reemplazarPedidosVolty, reemplazarPauta } from "./db";
 import { traerPedidosShopify } from "./shopify";
+import { traerPedidosVolty, resumenVolty } from "./volty";
 import { traerPedidos } from "./dropi";
 import { traerPauta } from "./meta";
 import type { Periodo, Producto } from "./types";
@@ -7,6 +8,7 @@ import type { Periodo, Producto } from "./types";
 export interface ResultadoSync {
   dropi?: { ok: boolean; pedidos?: number; error?: string };
   shopify?: { ok: boolean; pedidos?: number; error?: string; omitido?: boolean };
+  volty?: { ok: boolean; pedidos?: number; error?: string; omitido?: boolean };
   meta?: { ok: boolean; filas?: number; error?: string; gastoTotal?: number; gastoSinAsignar?: number; campanasSinAsignar?: string[] };
 }
 
@@ -15,7 +17,7 @@ export interface ResultadoSync {
  * Lo que hace el botón "Actualizar". `fuente` permite hacer Dropi y Meta en
  * llamadas separadas: en Netlify cada llamada tiene un límite de ~10 segundos.
  */
-export async function actualizar(tiendaId: string, per: Periodo, fuente: "dropi" | "meta" | "shopify" | "todo" = "todo"): Promise<ResultadoSync> {
+export async function actualizar(tiendaId: string, per: Periodo, fuente: "dropi" | "meta" | "shopify" | "volty" | "todo" = "todo"): Promise<ResultadoSync> {
   // Solo lo del rango: es lo único que Dropi devuelve para comparar estados
   const db = await leer(tiendaId, new Date(Math.min(Date.parse(per.desde), Date.now() - 45 * 864e5)).toISOString().slice(0, 10));
   const tienda = db.tiendas.find((t) => t.id === tiendaId);
@@ -58,6 +60,23 @@ export async function actualizar(tiendaId: string, per: Periodo, fuente: "dropi"
         out.shopify = { ok: true, pedidos: ps.length };
       } catch (e) {
         out.shopify = { ok: false, error: (e as Error).message };
+      }
+  }
+
+  if (fuente === "todo" || fuente === "volty") {
+    const hace = Date.now() - Date.parse(tienda.ultimaActualizacion?.volty ?? "2000-01-01");
+    if (!tienda.voltyToken) out.volty = { ok: false, omitido: true, error: "sin conectar" };
+    // Tope diario de teléfonos en VoltyChat: no más de una vez cada 15 minutos
+    else if (hace < 15 * 60e3) out.volty = { ok: true, omitido: true, error: "actualizado hace menos de 15 min" };
+    else
+      try {
+        const [ps, resumen] = await Promise.all([traerPedidosVolty(tienda), resumenVolty(tienda, per.desde, per.hasta)]);
+        await reemplazarPedidosVolty(tiendaId, ps);
+        tienda.voltyResumen = resumen;
+        tienda.ultimaActualizacion = { ...tienda.ultimaActualizacion, volty: ahora };
+        out.volty = { ok: true, pedidos: ps.length };
+      } catch (e) {
+        out.volty = { ok: false, error: (e as Error).message };
       }
   }
 

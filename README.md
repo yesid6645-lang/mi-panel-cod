@@ -75,3 +75,11 @@ Sirve para ver qué pedidos hechos en Shopify llegaron a Dropi y cuáles no (Das
 - **Client ID + Client secret** de una app del Dev Dashboard (https://dev.shopify.com) instalada en tu tienda.
 
 La app solo necesita el permiso `read_orders`.
+
+## VoltyChat (opcional, por tienda)
+
+Cruza los pedidos de VoltyChat con Dropi por teléfono y fecha: las novedades que VoltyChat detecta aparecen en
+Gestión logística, y el Dashboard muestra la tasa de confirmación. En Supabase corre una vez `supabase/03-volty.sql`.
+En VoltyChat → Configuración → API REST acepta los términos y crea una llave con las áreas **pedidos** y **metricas**;
+pégala en Tiendas y conexiones → la tienda → "Llave de VoltyChat". Para cuidar el tope diario de teléfonos de
+VoltyChat, solo se piden los pedidos activos y como máximo una vez cada 15 minutos.
