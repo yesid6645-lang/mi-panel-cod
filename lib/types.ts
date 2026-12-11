@@ -30,6 +30,8 @@ export interface Pedido {
   transportadora: string;
   ciudad: string;
   provincia?: string;
+  novedad?: string; // texto de la novedad que reporta la transportadora, si hay
+  novedadResuelta?: boolean; // Dropi o la transportadora la marcó como solucionada
   origen?: string; // de dónde llegó a Dropi (SHOPIFY, LUCIDBOT…)
   origenId?: string; // id del pedido en esa tienda (para cruzar con Shopify)
   cliente: string;

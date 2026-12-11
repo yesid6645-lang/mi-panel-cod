@@ -17,14 +17,19 @@ export interface ResultadoSync {
  */
 export async function actualizar(tiendaId: string, per: Periodo, fuente: "dropi" | "meta" | "shopify" | "todo" = "todo"): Promise<ResultadoSync> {
   // Solo lo del rango: es lo único que Dropi devuelve para comparar estados
-  const db = await leer(tiendaId, per.desde);
+  const db = await leer(tiendaId, new Date(Math.min(Date.parse(per.desde), Date.now() - 45 * 864e5)).toISOString().slice(0, 10));
   const tienda = db.tiendas.find((t) => t.id === tiendaId);
   if (!tienda) return { dropi: { ok: false, error: "Esa tienda no existe." } };
   const ahora = new Date().toISOString();
   const out: ResultadoSync = {};
 
   if (fuente === "todo" || fuente === "dropi") try {
-    const nuevos = await traerPedidos(tienda, per.desde, per.hasta);
+    // Siempre los últimos 45 días también: así las novedades y estados de pedidos del mes
+    // pasado se actualizan aunque estés viendo otro mes
+    const hoy = new Date().toISOString().slice(0, 10);
+    const hace45 = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
+    const desdeDropi = per.desde < hace45 ? per.desde : hace45;
+    const nuevos = await traerPedidos(tienda, desdeDropi, per.hasta > hoy ? per.hasta : hoy);
     const previos = new Map(db.pedidos.map((p) => [p.id, p]));
     const productosNuevos: Producto[] = [];
     for (const p of nuevos) {

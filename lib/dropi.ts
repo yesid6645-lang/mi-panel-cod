@@ -37,6 +37,19 @@ export async function traerPedidos(tienda: Tienda, desde: string, hasta: string)
 
 const num = (x: unknown) => (x == null || x === "" ? 0 : Number(x));
 
+/** Texto de la novedad: Dropi la manda en campos distintos según la transportadora (p. ej. novedad_servientrega). */
+function textoNovedad(o: Record<string, any>): string | undefined {
+  for (const [k, v] of Object.entries(o)) {
+    if (!/novedad|novelty|incidenc/i.test(k) || v == null || v === "" || v === false) continue;
+    if (typeof v === "string") return v;
+    if (typeof v === "object") {
+      const t = v.novedad ?? v.description ?? v.descripcion ?? v.name ?? v.nombre ?? v.observacion ?? v.message;
+      return typeof t === "string" ? t : JSON.stringify(v).slice(0, 120);
+    }
+  }
+  return undefined;
+}
+
 export function mapearPedido(o: Record<string, any>, tiendaId: string): Pedido {
   const detalles: any[] = o.orderdetails ?? [];
   const prod = detalles[0]?.product ?? {};
@@ -65,6 +78,8 @@ export function mapearPedido(o: Record<string, any>, tiendaId: string): Pedido {
     transportadora: String(o.distribution_company?.name ?? o.shipping_company ?? ""),
     ciudad: String(o.city ?? ""),
     provincia: o.state ? String(o.state) : undefined,
+    novedad: textoNovedad(o),
+    novedadResuelta: !!(o.issue_solved_by_operator || o.issue_solved_by_parent_order),
     origen: o.shop?.type ? String(o.shop.type) : undefined,
     origenId: o.shop_order_id ? String(o.shop_order_id) : undefined,
     cliente: [o.name, o.surname].filter(Boolean).join(" "),

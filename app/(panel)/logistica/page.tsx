@@ -170,6 +170,7 @@ function Alertas({ todas, sp, transportadoras }: { todas: Alerta[]; sp: Params; 
               <div className="text-sm font-medium">{a.pedido.estado}</div>
               <div className={`text-xs ${a.dias >= 4 ? "text-red-500" : "text-amber-600"}`}>{a.dias} días en este estado</div>
               <div className="text-xs text-gray-500">{a.tipo ? REGLAS[a.tipo].titulo : "Cerrada por Dropi"}</div>
+              {a.tipo === "novedad" && a.pedido.novedad && <div className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">{a.pedido.novedad}</div>}
               {a.gestion.nota && <div className="mt-1 text-xs italic text-gray-500">“{a.gestion.nota}”</div>}
             </div>
             <div className="flex flex-wrap items-center gap-2">

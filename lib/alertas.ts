@@ -21,11 +21,24 @@ export function diasEnEstado(p: Pedido, ahora = Date.now()) {
   return Math.max(0, Math.floor((ahora - comoUtc(desde)) / 864e5));
 }
 
-const esNovedad = (estado: string) => /NOVEDAD/i.test(estado) && !/SOLUCIONAD/i.test(estado);
+// Estados que las transportadoras usan para un problema en la entrega, aunque no digan "NOVEDAD"
+const ESTADO_NOVEDAD =
+  /NOVEDAD|DIRECCION (ERRADA|INCORRECTA|INCOMPLETA|NO EXISTE)|NO RESIDE|NO (SE )?(ENCUENTRA|UBICA|LOCALIZA)|AUSENTE|NO CONTESTA|INTENTO DE ENTREGA|REPROGRAMAD|ZONA (DE DIFICIL ACCESO|RESTRINGIDA|PELIGROSA)|SINIESTR|PERDID|EXTRAVIAD|DANAD|INCIDENCIA|ESTABLECIMIENTO CERRADO|LOCAL CERRADO|NO HAY QUIEN RECIBA/;
+
+const sinTildes = (t: string) => t.toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+/** Novedad abierta: por el estado o por el campo de novedad, mientras el pedido siga en camino y no esté resuelta. */
+export function esNovedad(p: Pedido) {
+  if (p.grupo === "entregado" || p.grupo === "devolucion" || p.grupo === "cancelado") return false;
+  const e = sinTildes(p.estado);
+  if (/SOLUCIONAD|RESUELT/.test(e) || p.novedadResuelta) return false;
+  const texto = p.novedad ? sinTildes(p.novedad) : "";
+  return ESTADO_NOVEDAD.test(e) || (!!texto && !/SIN NOVEDAD|NINGUNA|^N\/?A$|SOLUCIONAD/.test(texto));
+}
 
 export function tipoAlerta(p: Pedido, ahora = Date.now()): TipoAlerta | null {
   const dias = diasEnEstado(p, ahora);
-  if (esNovedad(p.estado)) return "novedad";
+  if (esNovedad(p)) return "novedad";
   if (p.grupo === "oficina" && dias >= REGLAS.oficina.dias) return "oficina";
   if (p.grupo === "transito" && dias >= REGLAS.estancado.dias) return "estancado";
   if (p.grupo === "pendiente" && dias >= REGLAS.sinDespachar.dias) return "sinDespachar";
