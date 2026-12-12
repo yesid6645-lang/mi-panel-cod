@@ -44,14 +44,23 @@ async function token(t: Tienda, credenciales = false): Promise<string> {
   return json.access_token;
 }
 
-const consulta = (conCliente: boolean) => `query($q: String!, $after: String) {
+// Niveles de datos: "completo" pide la ficha del cliente (necesita read_customers);
+// "envio" solo la dirección de envío del pedido (basta read_orders + datos protegidos)
+type Nivel = "completo" | "envio" | "basico";
+const CAMPOS: Record<Nivel, string> = {
+  completo: "phone note customer { firstName lastName phone } shippingAddress { name phone city province address1 address2 }",
+  envio: "phone note shippingAddress { name phone city province address1 address2 }",
+  basico: "",
+};
+
+const consulta = (nivel: Nivel) => `query($q: String!, $after: String) {
   orders(first: 100, after: $after, query: $q, sortKey: CREATED_AT) {
     pageInfo { hasNextPage endCursor }
     nodes {
       legacyResourceId name createdAt cancelledAt
       totalPriceSet { shopMoney { amount } }
       lineItems(first: 10) { nodes { title quantity } }
-      ${conCliente ? "phone note customer { firstName lastName phone } shippingAddress { name phone city province address1 address2 }" : ""}
+      ${CAMPOS[nivel]}
     }
   }
 }`;
@@ -62,17 +71,20 @@ const consulta = (conCliente: boolean) => `query($q: String!, $after: String) {
  */
 export async function traerPedidosShopify(t: Tienda, desde: string, hasta: string): Promise<{ pedidos: PedidoShopify[]; sinDatosCliente?: string }> {
   try {
-    return { pedidos: await traerPagina(t, desde, hasta, true) };
+    return { pedidos: await traerPagina(t, desde, hasta, "completo") };
   } catch (e) {
     const msg = (e as Error).message;
+    // Sin read_customers: la dirección de envío trae igual nombre, teléfono y dirección
+    const conEnvio = await traerPagina(t, desde, hasta, "envio").catch(() => null);
+    if (conEnvio) return { pedidos: conEnvio };
     // ¿Sin datos del cliente sí funciona? Entonces el bloqueo es de datos protegidos, no del permiso de pedidos
-    const pedidos = await traerPagina(t, desde, hasta, false).catch(() => null);
+    const pedidos = await traerPagina(t, desde, hasta, "basico").catch(() => null);
     if (!pedidos) throw e;
     return { pedidos, sinDatosCliente: msg };
   }
 }
 
-async function traerPagina(t: Tienda, desde: string, hasta: string, conCliente: boolean): Promise<PedidoShopify[]> {
+async function traerPagina(t: Tienda, desde: string, hasta: string, nivel: Nivel): Promise<PedidoShopify[]> {
   if (!t.shopify?.dominio) throw new Error("Esta tienda no tiene Shopify conectado.");
   const url = `https://${dominio(t.shopify.dominio)}/admin/api/${VERSION}/graphql.json`;
   const headers = { "Content-Type": "application/json", "X-Shopify-Access-Token": await token(t) };
@@ -82,7 +94,7 @@ async function traerPagina(t: Tienda, desde: string, hasta: string, conCliente: 
   const out: PedidoShopify[] = [];
   let after: string | null = null;
   for (;;) {
-    const res = await fetch(url, { method: "POST", headers, body: JSON.stringify({ query: consulta(conCliente), variables: { q, after } }) });
+    const res = await fetch(url, { method: "POST", headers, body: JSON.stringify({ query: consulta(nivel), variables: { q, after } }) });
     const json: any = await res.json().catch(() => ({}));
     if (res.status === 401 && !reintentado) {
       reintentado = true;

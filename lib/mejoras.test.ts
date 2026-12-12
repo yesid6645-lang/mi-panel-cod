@@ -126,3 +126,23 @@ test("Shopify: el 400 application_cannot_be_found se explica sin el HTML", async
     globalThis.fetch = original;
   }
 });
+
+test("Shopify: sin read_customers usa la dirección de envío y no avisa error", async () => {
+  const { traerPedidosShopify } = await import("./shopify");
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: any) => {
+    if (url.includes("/oauth/access_token")) return new Response(JSON.stringify({ access_token: "tok", expires_in: 86399 }));
+    const q = JSON.parse(init.body).query as string;
+    if (q.includes("customer {")) return new Response(JSON.stringify({ errors: [{ message: "Access denied for customer field. Required access: `read_customers` access scope." }] }));
+    return new Response(JSON.stringify({ data: { orders: { pageInfo: { hasNextPage: false }, nodes: [{ legacyResourceId: "1", name: "#1001", createdAt: "2026-12-10T10:00:00Z", totalPriceSet: { shopMoney: { amount: "160" } }, lineItems: { nodes: [] }, shippingAddress: { name: "Ana", phone: "41594898", city: "Mixco", address1: "Zona 1" } }] } } }));
+  }) as typeof fetch;
+  try {
+    const t = { id: "gt3", shopify: { dominio: "x.myshopify.com", clientId: "id", clientSecret: "s" } } as never;
+    const r = await traerPedidosShopify(t, "2026-12-01", "2026-12-12");
+    assert.equal(r.sinDatosCliente, undefined);
+    assert.equal(r.pedidos[0].telefono, "41594898");
+    assert.equal(r.pedidos[0].direccion1, "Zona 1");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
