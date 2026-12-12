@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   try {
     const tienda = (await leerConfig()).tiendas.find((t) => t.id === tiendaId);
     if (!tienda?.dropiMcp) return volver("error=" + encodeURIComponent("Esa tienda no existe."));
-    await guardarTienda({ ...tienda, dropiMcp: await canjearCodigo(tienda.dropiMcp, p.get("code") ?? "", req.cookies.get("dropi_pkce")?.value ?? "") });
+    await guardarTienda({ ...tienda, dropiMcp: await canjearCodigo(tienda.dropiMcp, p.get("code") ?? "", req.cookies.get("dropi_pkce")?.value ?? "", req.nextUrl.origin) });
     const res = volver("dropi=1");
     res.cookies.delete("dropi_state");
     res.cookies.delete("dropi_pkce");

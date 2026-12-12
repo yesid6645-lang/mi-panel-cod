@@ -8,8 +8,9 @@ import { PAISES } from "./paises";
 
 export const MCP_URL = process.env.DROPI_MCP_URL ?? "https://mcp.dropi.co/mcp";
 
-const appUrl = () => (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
-export const redirectDropi = () => `${appUrl()}/api/dropi/callback`;
+// La vuelta del inicio de sesión usa la dirección desde donde se abrió el CRM
+// (Netlify, dominio propio o localhost), así no depende de APP_URL.
+export const redirectDropi = (origen: string) => `${origen.replace(/\/$/, "")}/api/dropi/callback`;
 
 async function json(url: string, init?: RequestInit) {
   const res = await fetch(url, init);
@@ -54,7 +55,7 @@ export async function descubrir() {
 }
 
 /** Registra el CRM como cliente del conector (una sola vez por tienda). */
-export async function registrarCliente(): Promise<string> {
+export async function registrarCliente(origen: string): Promise<string> {
   const m = await descubrir();
   if (!m.registration_endpoint) throw new Error("El conector de Dropi no permite registrar clientes automáticamente.");
   const r = await json(m.registration_endpoint, {
@@ -62,7 +63,7 @@ export async function registrarCliente(): Promise<string> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       client_name: "CRM Service",
-      redirect_uris: [redirectDropi()],
+      redirect_uris: [redirectDropi(origen)],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
       token_endpoint_auth_method: "none",
@@ -71,12 +72,12 @@ export async function registrarCliente(): Promise<string> {
   return r.client_id;
 }
 
-export async function urlInicioSesion(clientId: string, state: string, desafio: string) {
+export async function urlInicioSesion(clientId: string, state: string, desafio: string, origen: string) {
   const m = await descubrir();
   const q = new URLSearchParams({
     response_type: "code",
     client_id: clientId,
-    redirect_uri: redirectDropi(),
+    redirect_uri: redirectDropi(origen),
     state,
     code_challenge: desafio,
     code_challenge_method: "S256",
@@ -95,12 +96,12 @@ function guardarTokens(c: ConexionDropiMcp, t: any): ConexionDropiMcp {
   };
 }
 
-export async function canjearCodigo(c: ConexionDropiMcp, codigo: string, verificador: string): Promise<ConexionDropiMcp> {
+export async function canjearCodigo(c: ConexionDropiMcp, codigo: string, verificador: string, origen: string): Promise<ConexionDropiMcp> {
   const m = await descubrir();
   const t = await json(m.token_endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "authorization_code", code: codigo, redirect_uri: redirectDropi(), client_id: c.clientId, code_verifier: verificador, resource: MCP_URL }),
+    body: new URLSearchParams({ grant_type: "authorization_code", code: codigo, redirect_uri: redirectDropi(origen), client_id: c.clientId, code_verifier: verificador, resource: MCP_URL }),
   });
   return { ...guardarTokens(c, t), conectado: new Date().toISOString() };
 }
