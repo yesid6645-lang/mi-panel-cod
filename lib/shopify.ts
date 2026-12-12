@@ -50,7 +50,15 @@ export async function traerPedidosShopify(t: Tienda, desde: string, hasta: strin
   for (;;) {
     const res = await fetch(url, { method: "POST", headers, body: JSON.stringify({ query: CONSULTA, variables: { q, after } }) });
     const json: any = await res.json().catch(() => ({}));
-    if (res.status === 401 || res.status === 403) throw new Error("Shopify rechazó el acceso: revisa el token y que la app tenga el permiso read_orders.");
+    if (res.status === 401 || res.status === 403) {
+      // Mostrar lo que dice Shopify: distingue app sin instalar, permiso faltante o token inválido
+      const detalle = JSON.stringify(json.errors ?? json).slice(0, 220);
+      throw new Error(
+        res.status === 401
+          ? `Shopify no reconoce el acceso (401): revisa el client ID y secret, y que la app esté instalada en la tienda. Detalle: ${detalle}`
+          : `Shopify negó el permiso (403): la app no está instalada en esta tienda o la tienda no ha aprobado read_orders. Detalle: ${detalle}`,
+      );
+    }
     if (!res.ok || json.errors) throw new Error(`Shopify respondió ${res.status}: ${JSON.stringify(json.errors ?? "").slice(0, 200)}`);
     const pagina = json.data.orders;
     for (const o of pagina.nodes) {
