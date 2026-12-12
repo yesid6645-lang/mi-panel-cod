@@ -7,6 +7,7 @@ import { Vigilante } from "@/components/Vigilante";
 import { cookies } from "next/headers";
 import { COOKIE_TIENDA } from "@/lib/tiendas";
 import { diasParaVencer, DIAS_AVISO } from "@/lib/meta";
+import { PAISES } from "@/lib/paises";
 
 type ItemMenu = { href: string; label: string; pronto?: boolean };
 
@@ -52,7 +53,7 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
     <div className="min-h-screen md:flex">
         <aside className="border-b border-gray-200 bg-white p-4 md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:border-b-0 md:border-r">
           <div className="mb-4 text-lg font-bold">CRM Service</div>
-          <SelectorTienda tiendas={db.tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))} />
+          <SelectorTienda tiendas={db.tiendas.map((t) => ({ id: t.id, nombre: t.nombre, nuevas: t.contadores?.novedadesNuevas ?? 0 }))} />
           <nav className="flex gap-4 overflow-x-auto md:block md:space-y-6">
             {MENU.map((s) => (
               <div key={s.seccion}>
@@ -87,6 +88,12 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
           )}
         </aside>
         <main className="min-w-0 flex-1 p-4 md:p-8">
+          {activa && db.tiendas.length > 1 && (
+            <div className="mx-auto mb-4 flex max-w-7xl flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-2 text-sm text-blue-900">
+              <span>🏪 Estás viendo <b>{activa.nombre}</b> · {PAISES[activa.pais]?.nombre ?? activa.pais} · {activa.moneda}. Todo lo de esta pantalla es solo de esta tienda.</span>
+              <span className="text-xs text-blue-700">Cambia de tienda en el menú (Tienda activa)</span>
+            </div>
+          )}
           {aviso && (
             <Link href="/configuracion" className="mx-auto mb-6 block max-w-7xl rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
               ⚠️ {aviso} <b>Renovar ahora →</b>

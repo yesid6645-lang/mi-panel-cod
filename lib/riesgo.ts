@@ -38,6 +38,9 @@ export function devolucionPorMunicipio(pedidos: Pedido[]) {
 
 export const estaBloqueado = (telefono: string, lista: Bloqueado[] = []) => lista.find((b) => b.telefono === ultimos8(telefono));
 
+/** Los bloqueados de una tienda (los antiguos sin tienda valen para todas). */
+export const bloqueadosDe = (lista: Bloqueado[] = [], tiendaId?: string) => lista.filter((b) => !b.tiendaId || b.tiendaId === tiendaId);
+
 export function puntajeRiesgo(o: {
   evaluacion: Evaluacion;
   huellaDropi?: HuellaDropi;

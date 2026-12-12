@@ -19,6 +19,7 @@ import { hoySeEntrega } from "@/lib/entregas";
 import { pendientesConfirmar } from "@/lib/confirmaciones";
 import { pedidosPorValidar } from "@/lib/direcciones";
 import { leerConfig } from "@/lib/db";
+import { bloqueadosDe } from "@/lib/riesgo";
 
 export const dynamic = "force-dynamic";
 
@@ -265,7 +266,7 @@ async function resumenDelDia(db: Db, tienda: TiendaT, pedidos: Db["pedidos"]) {
   const nov = novedades(pedidos, db.gestiones ?? {}, pais, Date.now(), tienda.plazoNovedadHoras ?? 48).filter((f) => f.abierta);
   const entregas = hoySeEntrega(pedidos, db.gestiones ?? {});
   const conf = pendientesConfirmar(db.pedidosVolty ?? [], db.pedidos, db.gestiones ?? {}, pais).filter((f) => f.etapa === "confirmar");
-  const { bloqueados } = await leerConfig();
+  const bloqueados = bloqueadosDe((await leerConfig()).bloqueados, tienda.id);
   const dir = pedidosPorValidar({ volty: db.pedidosVolty ?? [], shopify: db.pedidosShopify ?? [], historial: db.pedidos, gestiones: db.gestiones ?? {}, pais, bloqueados }).filter((f) => f.ficha.estado === "pendiente");
   return {
     novNuevas: nov.filter((f) => f.nueva).length,

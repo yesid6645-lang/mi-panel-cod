@@ -3,6 +3,7 @@ import { leerTienda } from "@/lib/tiendas";
 import { leer, leerConfig } from "@/lib/db";
 import { NIVEL_RIESGO } from "@/lib/riesgo";
 import { BotonBloquear } from "@/components/BotonBloquear";
+import { bloqueadosDe } from "@/lib/riesgo";
 import { pedidosPorValidar, type FilaDireccion } from "@/lib/direcciones";
 import { REGIONES, linkGoogleMaps, mensajePedirDatos, type Semaforo } from "@/lib/validacion";
 import { numeroWhatsapp, textoHoras } from "@/lib/paises";
@@ -45,9 +46,12 @@ export default async function Direcciones({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const hace90 = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
   const { db, tienda } = await leerTienda(hace90);
-  const historial = (await leer(undefined, new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10))).pedidos;
   const pais = tienda?.pais ?? "GT";
-  const { bloqueados } = await leerConfig();
+  const { bloqueados: todos, tiendas } = await leerConfig();
+  // Historial del cliente: solo tiendas del mismo país (otro país es otro negocio y otros clientes)
+  const delPais = new Set(tiendas.filter((t) => t.pais === pais).map((t) => t.id));
+  const historial = (await leer(undefined, new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10))).pedidos.filter((p) => delPais.has(p.tiendaId));
+  const bloqueados = bloqueadosDe(todos, tienda?.id);
   const filas = pedidosPorValidar({ volty: db.pedidosVolty ?? [], shopify: db.pedidosShopify ?? [], historial, gestiones: db.gestiones ?? {}, pais, bloqueados });
   const base = filas.filter((f) => !sp.q || [f.volty.cliente, f.volty.telefono, f.volty.referencia, f.ciudad, f.direccion].some((x) => x?.toLowerCase().includes(sp.q!.toLowerCase())));
   const pend = base.filter((f) => f.ficha.estado === "pendiente");

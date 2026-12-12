@@ -286,6 +286,7 @@ export interface Tienda {
 /** Cliente que no se le vuelve a despachar sin revisar (vale para todas las tiendas). */
 export interface Bloqueado {
   telefono: string; // últimos 8 dígitos
+  tiendaId?: string; // tienda donde se bloqueó (cada tienda tiene su lista)
   nombre?: string;
   motivo: string;
   por?: string;
