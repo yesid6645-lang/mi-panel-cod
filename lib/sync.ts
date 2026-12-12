@@ -10,7 +10,7 @@ export interface ResultadoSync {
   dropi?: { ok: boolean; pedidos?: number; error?: string };
   shopify?: { ok: boolean; pedidos?: number; error?: string; omitido?: boolean };
   volty?: { ok: boolean; pedidos?: number; error?: string; omitido?: boolean };
-  meta?: { ok: boolean; filas?: number; error?: string; gastoTotal?: number; gastoSinAsignar?: number; campanasSinAsignar?: string[] };
+  meta?: { ok: boolean; filas?: number; error?: string; gastoTotal?: number; gastoSinAsignar?: number; campanasSinAsignar?: string[]; avisos?: string[]; conversiones?: Record<string, number> };
 }
 
 /** Lo que hace el botón "Actualizar": trae Dropi y Meta del período y los mezcla con lo guardado. */
@@ -93,7 +93,7 @@ export async function actualizar(tiendaId: string, per: Periodo, fuente: "dropi"
     const r = await traerPauta(tienda, per.desde, per.hasta, db.productos.filter((p) => p.tiendaId === tiendaId), db.meta);
     await reemplazarPauta(tiendaId, per.desde, per.hasta, r.filas);
     tienda.ultimaActualizacion = { ...tienda.ultimaActualizacion, meta: ahora };
-    out.meta = { ok: true, filas: r.filas.length, gastoTotal: r.gastoTotal, gastoSinAsignar: r.gastoSinAsignar, campanasSinAsignar: r.campanasSinAsignar.slice(0, 5) };
+    out.meta = { ok: true, filas: r.filas.length, gastoTotal: r.gastoTotal, gastoSinAsignar: r.gastoSinAsignar, campanasSinAsignar: r.campanasSinAsignar.slice(0, 5), avisos: r.avisos, conversiones: r.conversiones };
   } catch (e) {
     out.meta = { ok: false, error: (e as Error).message };
   }

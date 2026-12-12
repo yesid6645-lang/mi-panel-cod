@@ -37,6 +37,12 @@ export function PanelNovedad({ f, pais, responsables }: { f: FilaNovedad; pais: 
         </div>
         <div className="text-xs text-gray-500">
           <div>Hace <b className="text-gray-800">{textoHoras(f.horasDesdeDetectada)}</b></div>
+          {f.resultado && (
+            <div className={`font-semibold ${f.resultado === "entregado" ? "text-emerald-600" : "text-gray-600"}`}>
+              {f.resultado === "entregado" ? "✅ Entregado tras la novedad" : "↩️ Se devolvió"}
+              {f.horasHastaCierre != null && ` · en ${textoHoras(f.horasHastaCierre)}`}
+            </div>
+          )}
           {f.horasRestantes != null && (
             <div className={f.plazoVencido ? "font-semibold text-red-600" : f.porVencer ? "font-semibold text-amber-600" : ""}>
               {f.plazoVencido ? `⛔ Plazo vencido hace ${textoHoras(-f.horasRestantes)}` : `⏳ Quedan ${textoHoras(f.horasRestantes)} de plazo`}

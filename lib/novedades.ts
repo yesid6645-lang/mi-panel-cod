@@ -1,6 +1,10 @@
 import type { EstadoNovedad, FichaNovedad, Gestion, Pedido, SolucionNovedad, TipoNovedad } from "./types";
 import { esNovedad } from "./alertas";
-import { horasDesde } from "./paises";
+import { horasDesde, PAISES } from "./paises";
+
+// Fechas de Dropi vienen sin zona (hora local del país) y las del CRM en ISO con Z: se pasan las dos a UTC real
+const comoUtcMs = (f: string, pais: string) =>
+  /Z|[+-]\d\d:?\d\d$/.test(f) ? Date.parse(f) : Date.parse(f + "Z") - (PAISES[pais]?.utc ?? -5) * 3600e3;
 
 // Centro de novedades: qué tipo de problema es, qué se hizo, quién lo lleva y
 // cuándo volver a revisarlo. La ficha vive en la gestión del pedido.
@@ -92,6 +96,9 @@ export interface FilaNovedad {
   horasRestantes: number | null;
   porVencer: boolean; // abierta y le quedan menos de 12 h del plazo
   plazoVencido: boolean; // abierta y ya se pasó el plazo
+  /** Cómo terminó el pedido después de la novedad (según Dropi), si ya terminó. */
+  resultado?: "entregado" | "devuelto";
+  horasHastaCierre?: number | null; // de la novedad a la entrega o devolución
 }
 
 /**
@@ -108,11 +115,16 @@ export function novedades(pedidos: Pedido[], gestiones: Record<string, Gestion> 
     const tipo = ficha.tipo ?? sugerirTipo(p);
     const atendida = !!g?.historial?.length || ficha.estado !== "nueva";
     const horas = horasDesde(ficha.detectada, pais, ahora);
+    // Si el pedido ya terminó, la ficha se cierra sola con el resultado real (aunque se haya dejado "esperando…")
+    const resultado = abierta ? undefined : p.grupo === "entregado" ? "entregado" : p.grupo === "devolucion" ? "devuelto" : undefined;
+    const finRaw = resultado ? p.estadoDesde ?? p.ultimoMovimiento : undefined;
+    const horasHastaCierre = finRaw ? (comoUtcMs(finRaw, pais) - comoUtcMs(ficha.detectada, pais)) / 3600e3 : null;
+    const estadoFicha: EstadoNovedad = resultado === "entregado" ? "solucionada" : resultado === "devuelto" ? "devolucion" : !abierta && ficha.estado === "nueva" ? "solucionada" : ficha.estado;
     const restantes = horas == null ? null : Math.round((plazoHoras - horas) * 10) / 10;
     filas.push({
       pedido: p,
       gestion: g,
-      ficha: { ...ficha, tipo, estado: !abierta && ficha.estado === "nueva" ? "solucionada" : ficha.estado },
+      ficha: { ...ficha, tipo, estado: estadoFicha },
       abierta,
       nueva: abierta && !atendida,
       horasDesdeDetectada: horas,
@@ -120,6 +132,8 @@ export function novedades(pedidos: Pedido[], gestiones: Record<string, Gestion> 
       horasRestantes: abierta ? restantes : null,
       porVencer: abierta && restantes != null && restantes >= 0 && restantes < 12,
       plazoVencido: abierta && restantes != null && restantes < 0,
+      resultado,
+      horasHastaCierre: horasHastaCierre != null && horasHastaCierre >= 0 ? horasHastaCierre : null,
     });
   }
   // Primero las nuevas, luego las vencidas, luego las más viejas

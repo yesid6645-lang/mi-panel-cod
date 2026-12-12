@@ -146,3 +146,30 @@ test("Shopify: sin read_customers usa la dirección de envío y no avisa error",
     globalThis.fetch = original;
   }
 });
+
+test("novedad que se entregó después: la ficha se cierra sola aunque quedara esperando", () => {
+  const g: Gestion = { estado: "en_contacto", actualizado: "", historial: [{ fecha: "2026-12-09T18:00:00Z", tipo: "llamada_no_contesto" }], novedad: { detectada: "2026-12-09T10:00:00", estado: "esperando_cliente" } };
+  const [f] = novedades([ped("e", "ENTREGADO", { estadoDesde: "2026-12-10T16:00:00" })], { e: g }, "GT");
+  assert.equal(f.abierta, false);
+  assert.equal(f.resultado, "entregado");
+  assert.equal(f.ficha.estado, "solucionada");
+  assert.equal(f.horasHastaCierre, 30);
+  const [d] = novedades([ped("d", "DEVOLUCION")], { d: { ...g } }, "GT");
+  assert.equal(d.resultado, "devuelto");
+  assert.equal(d.ficha.estado, "devolucion");
+});
+
+test("pauta: cuenta en COP y tienda en GTQ se convierte a quetzales", async () => {
+  const { tasaCuenta } = await import("./monedas");
+  const gt = tasaCuenta({ moneda: "GTQ" }, "COP");
+  assert.ok(gt.tasa > 400 && gt.tasa < 600);
+  // 1.553.462 COP ≈ Q3.000, no 398
+  assert.ok(1553462 / gt.tasa > 2500);
+  // Tasa mal puesta (COP por dólar en una tienda en quetzales): se ignora y avisa
+  const mal = tasaCuenta({ moneda: "GTQ", tasaPauta: 3900 }, "COP");
+  assert.equal(mal.origen, "estimada");
+  assert.ok(mal.aviso);
+  // Tienda en USD con 3900: es correcta
+  assert.equal(tasaCuenta({ moneda: "USD", tasaPauta: 3900 }, "COP").tasa, 3900);
+  assert.equal(tasaCuenta({ moneda: "COP" }, "COP").tasa, 1);
+});
