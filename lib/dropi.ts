@@ -25,7 +25,7 @@ export async function traerPedidos(tienda: Tienda, desde: string, hasta: string)
     }).toString();
     const res = await fetch(url, { headers });
     if (res.status === 401 || res.status === 403)
-      throw new Error("Dropi rechazó el token: revisa DROPI_TOKEN o el secreto del entorno.");
+      throw new Error(`Dropi rechazó el token de ${tienda.nombre}: genera uno nuevo en Dropi → Mis integraciones y pégalo en Tiendas y conexiones.`);
     if (!res.ok) throw new Error(`Dropi respondió ${res.status}: ${(await res.text()).slice(0, 300)}`);
     const json = await res.json();
     const lote: unknown[] = json.objects ?? [];

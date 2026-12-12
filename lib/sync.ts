@@ -51,7 +51,8 @@ export async function actualizar(tiendaId: string, per: Periodo, fuente: "dropi"
   }
 
   if (fuente === "todo" || fuente === "shopify") {
-    if (!tienda.shopify?.dominio) out.shopify = { ok: false, omitido: true, error: "sin conectar" };
+    const s = tienda.shopify;
+    if (!s?.dominio || !(s.token || (s.clientId && s.clientSecret))) out.shopify = { ok: false, omitido: true, error: "sin conectar" };
     else
       try {
         const ps = await traerPedidosShopify(tienda, per.desde, per.hasta);
@@ -77,7 +78,11 @@ export async function actualizar(tiendaId: string, per: Periodo, fuente: "dropi"
           out.volty = { ok: true, pedidos: ps.length };
         } else out.volty = { ok: true, pedidos: undefined, error: "cifras ✓ (pedidos actualizados hace menos de 15 min)" };
       } catch (e) {
-        out.volty = { ok: false, error: (e as Error).message };
+        const m = (e as Error).message;
+        out.volty = {
+          ok: false,
+          error: /volty.*schema cache|relation .*volty/i.test(m) ? "Falta crear la tabla de VoltyChat en Supabase (corre supabase/03-volty.sql en el SQL Editor)." : m,
+        };
       }
   }
 
