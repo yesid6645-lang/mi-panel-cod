@@ -9,11 +9,16 @@ import { dinero, pct, veces, dec, nombreMes } from "@/lib/formato";
 const nombreDia = (f: string) => `${Number(f.slice(8))} de ${nombreMes(f.slice(0, 7)).split(" ")[0]}`;
 import { SelectorMes } from "@/components/SelectorMes";
 import { LineaDiaria, MargenPorDolar, Recuperacion, BarrasSimples } from "@/components/Graficas";
+import { listarCampanas, gastoPorCampana, productoDeCampana, type GastoCampana } from "@/lib/meta";
+import { SelectorCampanas, type OpcionCampana } from "@/components/SelectorCampanas";
+import { amarrarCampanas } from "./acciones";
+import type { Producto, Tienda, ConexionMeta, Periodo } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 const PESTANAS = [
   ["resumen", "Resumen"],
+  ["campanas", "📣 Campañas"],
   ["tendencias", "Tendencias"],
   ["calendario", "Calendario"],
   ["diagrama", "Diagrama"],
@@ -50,7 +55,7 @@ export default async function DetalleProducto({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ mes?: string; tab?: string }>;
+  searchParams: Promise<{ mes?: string; tab?: string; guardado?: string; error?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -85,6 +90,9 @@ export default async function DetalleProducto({
             <p className="text-sm text-gray-500">
               {r.dias} días · {r.diasConVentas} con ventas · {r.ventas} ventas · cifras en {tienda?.moneda}
             </p>
+            <Link href={`${base}&tab=campanas`} className={`mt-1 inline-block text-xs ${producto.campanasMeta?.length ? "text-blue-600" : "font-medium text-amber-600"}`}>
+              📣 {producto.campanasMeta?.length ? `${producto.campanasMeta.length} ${producto.campanasMeta.length === 1 ? "campaña amarrada" : "campañas amarradas"}` : producto.campanasManual ? "Sin campañas" : "Campañas asignadas por el nombre — amárralas aquí"}
+            </Link>
           </div>
           <SelectorMes mes={mes} base={`/productos/${id}`} />
         </div>
@@ -110,6 +118,10 @@ export default async function DetalleProducto({
           </div>
         </div>
       </section>
+
+      {tab === "campanas" && tienda && (
+        <Campanas producto={producto} productos={db.productos} tienda={tienda} meta={db.meta} periodo={periodo} r={r} d={d} volver={`${base}&tab=campanas`} guardado={!!sp.guardado} error={sp.error} />
+      )}
 
       {tab === "resumen" && <Resumen pedidos={pedidos} pauta={pauta} periodo={periodo} r={r} previo={previo} />}
 
@@ -409,6 +421,142 @@ function Diagrama({ e, r }: { e: ReturnType<typeof estadoActual>; r: ReturnType<
         ))}
       </section>
       <p className="text-center text-xs text-gray-400">CPA exitosa del período: {dinero(r.cpaExitosa)}</p>
+    </>
+  );
+}
+
+// ---- Campañas del producto: se amarran aquí, como en VoltyChat ------------
+
+async function Campanas({ producto, productos, tienda, meta, periodo, r, d, volver, guardado, error }: {
+  producto: Producto; productos: Producto[]; tienda: Tienda; meta?: ConexionMeta; periodo: Periodo;
+  r: ReturnType<typeof resumen>; d: ReturnType<typeof decision>; volver: string; guardado: boolean; error?: string;
+}) {
+  let opciones: OpcionCampana[] = [];
+  let fallo: string | null = null;
+  let gastos = new Map<string, GastoCampana>();
+  if (!meta && !process.env.META_ACCESS_TOKEN) fallo = "Meta no está conectado. Conéctalo en Tiendas y conexiones.";
+  else if (!tienda.cuentasMeta.length) fallo = "Esta tienda no tiene cuentas publicitarias elegidas. Elígelas en Tiendas y conexiones.";
+  else
+    try {
+      const hoy = new Date().toISOString().slice(0, 10);
+      const [lista, g] = await Promise.all([listarCampanas(meta, tienda.cuentasMeta), gastoPorCampana(tienda, periodo.desde, periodo.hasta > hoy ? hoy : periodo.hasta, meta)]);
+      gastos = g;
+      const vistas = new Set(lista.map((c) => c.id));
+      // También las que gastaron en el mes aunque ya no salgan en el listado (borradas o archivadas)
+      const todas = [...lista, ...[...g.values()].filter((x) => !vistas.has(x.id)).map((x) => ({ id: x.id, nombre: x.nombre, estado: "ARCHIVED", cuenta: "—" }))];
+      opciones = todas
+        .map((c) => {
+          const dueno = productoDeCampana(productos, c.id, c.nombre);
+          const gc = g.get(c.id);
+          return {
+            id: c.id,
+            nombre: c.nombre,
+            cuenta: c.cuenta,
+            activa: c.estado === "ACTIVE",
+            gasto: gc?.gasto ?? 0,
+            chats: gc?.chats ?? 0,
+            gastoTexto: dinero(gc?.gasto ?? 0),
+            marcada: dueno?.id === producto.id,
+            otroProducto: dueno && dueno.id !== producto.id ? dueno.nombre : undefined,
+            porNombre: dueno?.id === producto.id && !producto.campanasMeta?.includes(c.id),
+          };
+        })
+        .sort((a, b) => Number(b.marcada) - Number(a.marcada) || Number(b.activa) - Number(a.activa) || b.gasto - a.gasto);
+    } catch (e) {
+      fallo = (e as Error).message;
+    }
+
+  const marcadas = opciones.filter((o) => o.marcada);
+  const gastoVivo = marcadas.reduce((a, o) => a + o.gasto, 0);
+  const desfasado = opciones.length > 0 && Math.abs(gastoVivo - r.publicidad) > Math.max(1, r.publicidad * 0.02);
+  const rentable = r.roiEntregados === null ? null : r.roiEntregados >= 0;
+
+  return (
+    <>
+      {guardado && <div className="tarjeta border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">✓ Campañas guardadas y pauta del mes recalculada con Meta.</div>}
+      {error && <div className="tarjeta border-red-200 bg-red-50 p-4 text-sm text-red-700">Se guardaron las campañas, pero no se pudo recalcular la pauta: {error}</div>}
+
+      <section className="tarjeta space-y-4 p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="etiqueta">Rentabilidad con sus campañas</div>
+            <h2 className="text-lg font-semibold">
+              {r.publicidad === 0 ? (
+                <span className="text-gray-500">Sin pauta registrada este mes: amarra sus campañas abajo.</span>
+              ) : rentable ? (
+                <span className="text-emerald-600">✅ Rentable: por cada $1 de pauta te quedan ${r.roiEntregados!.toFixed(2)} limpios</span>
+              ) : (
+                <span className="text-red-600">❌ No rentable: por cada $1 de pauta pierdes ${Math.abs(r.roiEntregados ?? 0).toFixed(2)}</span>
+              )}
+            </h2>
+          </div>
+          <span className={`rounded-full px-3 py-1 text-sm font-semibold ${ESTILO_DECISION[d.decision]} bg-gray-50`}>{d.decision}</span>
+        </div>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+          <Mini titulo="Pauta del mes" valor={dinero(r.publicidad)} />
+          <Mini titulo="Ventas" valor={String(r.ventas)} />
+          <Mini titulo="CPA" valor={dinero(r.cpa)} clase={r.cpa !== null && r.cpaMaximo !== null ? (r.cpa <= r.cpaMaximo ? "text-emerald-600" : "text-red-500") : ""} />
+          <Mini titulo="CPA máximo rentable" valor={dinero(r.cpaMaximo)} />
+          <Mini titulo="ROAS" valor={veces(r.roas)} clase={r.roas !== null && r.roasEquilibrio !== null ? (r.roas >= r.roasEquilibrio ? "text-emerald-600" : "text-red-500") : ""} />
+          <Mini titulo="ROAS de equilibrio" valor={veces(r.roasEquilibrio)} />
+          <Mini titulo="Costo por chat" valor={dinero(r.costoChat)} />
+          <Mini titulo="CPA venta entregada" valor={dinero(r.cpaExitosa)} />
+          <Mini titulo="ROI de entregados" valor={veces(r.roiEntregados)} />
+          <Mini titulo="Ganancia confirmada" valor={dinero(r.confirmada)} clase={r.confirmada >= 0 ? "text-emerald-600" : "text-red-500"} />
+          <Mini titulo="Ganancia esperada" valor={dinero(r.esperada)} clase={r.esperada >= 0 ? "text-emerald-600" : "text-red-500"} />
+          <Mini titulo="Devolución" valor={pct(r.pctDevolucion)} />
+        </div>
+        {desfasado && (
+          <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+            Las campañas marcadas gastaron <b>{dinero(gastoVivo)}</b> este mes, pero la pauta guardada del producto es <b>{dinero(r.publicidad)}</b>. Dale a “Guardar y recalcular” para ponerla al día.
+          </p>
+        )}
+      </section>
+
+      {marcadas.length > 0 && (
+        <section className="tarjeta overflow-hidden">
+          <h2 className="border-b border-gray-100 px-5 py-3 font-semibold">Campañas de {producto.nombre} este mes</h2>
+          <table className="w-full text-sm">
+            <thead className="bg-gray-50 text-left text-xs text-gray-500">
+              <tr><th className="px-5 py-2">Campaña</th><th className="px-2 py-2 text-right">Gasto</th><th className="px-2 py-2 text-right">% de la pauta</th><th className="px-2 py-2 text-right">Chats</th><th className="px-5 py-2 text-right">Costo por chat</th></tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {marcadas.map((o) => (
+                <tr key={o.id}>
+                  <td className="px-5 py-2">{o.nombre}<div className="text-xs text-gray-400">{o.cuenta} · {o.activa ? "activa" : "pausada"}</div></td>
+                  <td className="px-2 py-2 text-right">{dinero(o.gasto)}</td>
+                  <td className="px-2 py-2 text-right">{gastoVivo ? pct(o.gasto / gastoVivo) : "—"}</td>
+                  <td className="px-2 py-2 text-right">{o.chats}</td>
+                  <td className="px-5 py-2 text-right">{o.chats ? dinero(o.gasto / o.chats) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="px-5 py-3 text-xs text-gray-400">El CPA y el ROAS son del producto completo: Dropi no dice de qué campaña vino cada venta. Por campaña se ve el gasto y los chats.</p>
+        </section>
+      )}
+
+      <section className="tarjeta space-y-3 p-6">
+        <div>
+          <div className="etiqueta">Amarrar campañas</div>
+          <h2 className="font-semibold">¿Qué campañas son de {producto.nombre}?</h2>
+          <p className="text-sm text-gray-500">
+            Marca sus campañas y guarda: su gasto pasa a este producto y se recalculan CPA, ROAS y rentabilidad del mes. Una campaña solo puede ser de un producto; si estaba en otro, se mueve aquí.
+          </p>
+        </div>
+        {fallo && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{fallo} <Link href="/configuracion" className="underline">Ir a Tiendas y conexiones</Link></p>}
+        {!fallo && (
+          <form action={amarrarCampanas}>
+            <input type="hidden" name="productoId" value={producto.id} />
+            <input type="hidden" name="tiendaId" value={tienda.id} />
+            <input type="hidden" name="desde" value={periodo.desde} />
+            <input type="hidden" name="hasta" value={periodo.hasta} />
+            <input type="hidden" name="volver" value={volver} />
+            <SelectorCampanas opciones={opciones} />
+          </form>
+        )}
+        {gastos.size > 0 && <p className="text-xs text-gray-400">Gasto en vivo desde Meta del {periodo.desde} al {periodo.hasta}. Si cambias de mes arriba, al guardar se recalcula ese mes.</p>}
+      </section>
     </>
   );
 }

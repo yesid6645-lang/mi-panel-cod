@@ -6,14 +6,6 @@ import { redirect } from "next/navigation";
 import { leer, leerConfig, guardarMeta, guardarProductos, guardarTienda as guardarTiendaDb, eliminarTienda as eliminarTiendaDb } from "@/lib/db";
 import { PAISES, COOKIE_TIENDA, idTienda } from "@/lib/tiendas";
 
-export async function guardarCampanas(form: FormData) {
-  const tiendaId = String(form.get("tiendaId"));
-  const { productos } = await leer(tiendaId);
-  for (const p of productos) p.campanasMeta = form.getAll(`campanas:${p.id}`).map(String);
-  await guardarProductos(productos);
-  revalidatePath("/configuracion");
-}
-
 export async function desconectarMeta() {
   await guardarMeta(undefined);
   revalidatePath("/", "layout");

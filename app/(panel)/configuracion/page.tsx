@@ -1,7 +1,8 @@
+import Link from "next/link";
 import { leerTienda, PAISES } from "@/lib/tiendas";
-import { listarCampanas, diasParaVencer, DIAS_AVISO, type Campana } from "@/lib/meta";
+import { diasParaVencer, DIAS_AVISO } from "@/lib/meta";
 import type { ConexionMeta, Tienda } from "@/lib/types";
-import { guardarCampanas, desconectarMeta, guardarTienda, eliminarTienda } from "./acciones";
+import { desconectarMeta, guardarTienda, eliminarTienda } from "./acciones";
 
 export const dynamic = "force-dynamic";
 
@@ -15,16 +16,6 @@ export default async function Configuracion({ searchParams }: { searchParams: Pr
   const { db, tienda, tiendas } = await leerTienda("9999-12-31");
   const dias = diasParaVencer(db.meta);
 
-  let campanas: Campana[] = [];
-  let errorCampanas: string | null = null;
-  if (db.meta && tienda?.cuentasMeta.length) {
-    try {
-      campanas = await listarCampanas(db.meta, tienda.cuentasMeta);
-    } catch (e) {
-      errorCampanas = (e as Error).message;
-    }
-  }
-  const asignadaA = (id: string) => db.productos.find((p) => p.campanasMeta?.includes(id))?.id;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -48,43 +39,24 @@ export default async function Configuracion({ searchParams }: { searchParams: Pr
       </section>
 
       {tienda && (
-        <section className="tarjeta space-y-4 p-5">
+        <section className="tarjeta space-y-3 p-5">
           <div>
             <h2 className="font-semibold">Campañas por producto · {tienda.nombre}</h2>
             <p className="text-sm text-gray-500">
-              Marca qué campañas de Meta corresponden a cada producto. Si un producto no tiene ninguna marcada, se le asignan las campañas cuyo nombre contenga el nombre del producto.
+              Ahora las campañas se amarran desde cada producto: abre el producto y entra a la pestaña <b>📣 Campañas</b>. Ahí ves su CPA, ROAS y si es rentable.
             </p>
           </div>
-          {!db.meta && <p className="text-sm text-gray-400">Conecta Meta para ver tus campañas.</p>}
-          {db.meta && !tienda.cuentasMeta.length && <p className="text-sm text-gray-400">Elige arriba las cuentas publicitarias de esta tienda.</p>}
-          {db.productos.length === 0 && <p className="text-sm text-gray-400">Dale a “Actualizar Dropi y Meta” en Productos para traer los productos de esta tienda.</p>}
-          {errorCampanas && <p className="text-sm text-red-600">{errorCampanas}</p>}
-          {campanas.length > 0 && db.productos.length > 0 && (
-            <form action={guardarCampanas} className="space-y-5">
-              <input type="hidden" name="tiendaId" value={tienda.id} />
-              {db.productos.map((p) => (
-                <fieldset key={p.id} className="rounded-xl border border-gray-200 p-4">
-                  <legend className="px-1 font-medium">{p.nombre}</legend>
-                  <div className="grid gap-1 md:grid-cols-2">
-                    {campanas.map((c) => {
-                      const otra = asignadaA(c.id);
-                      return (
-                        <label key={c.id} className={`flex items-start gap-2 text-sm ${otra && otra !== p.id ? "opacity-40" : ""}`}>
-                          <input type="checkbox" name={`campanas:${p.id}`} value={c.id} defaultChecked={p.campanasMeta?.includes(c.id)} className="mt-1" />
-                          <span>
-                            {c.nombre}
-                            <span className="block text-xs text-gray-400">{c.cuenta} · {c.estado === "ACTIVE" ? "activa" : "pausada"}</span>
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-              ))}
-              <button className="rounded-xl bg-gray-900 px-4 py-2 text-sm text-white">Guardar asignación</button>
-              <p className="text-xs text-gray-400">Después dale a “Actualizar Dropi y Meta” para recalcular la pauta con esta asignación.</p>
-            </form>
-          )}
+          {db.productos.length === 0 && <p className="text-sm text-gray-400">Dale a “Actualizar” en Productos para traer los productos de esta tienda.</p>}
+          <div className="grid gap-2 md:grid-cols-2">
+            {db.productos.map((p) => (
+              <Link key={p.id} href={`/productos/${p.id}?tab=campanas`} className="flex items-center justify-between rounded-xl border border-gray-200 px-3 py-2 text-sm hover:bg-gray-50">
+                <span className="font-medium">{p.nombre}</span>
+                <span className={p.campanasMeta?.length ? "text-blue-600" : "text-amber-600"}>
+                  {p.campanasMeta?.length ? `${p.campanasMeta.length} campañas` : p.campanasManual ? "sin campañas" : "por nombre"} →
+                </span>
+              </Link>
+            ))}
+          </div>
         </section>
       )}
     </div>

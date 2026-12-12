@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createHash, randomBytes } from "node:crypto";
 import { leerConfig, guardarTienda } from "@/lib/db";
-import { registrarCliente, urlInicioSesion } from "@/lib/dropiMcp";
+import { registrarCliente, urlInicioSesion, redirectDropi } from "@/lib/dropiMcp";
 
 // Botón "Conectar huella Dropi": registra el CRM en el conector (la primera vez) y manda a iniciar sesión en Dropi.
 export async function GET(req: NextRequest) {
@@ -10,7 +10,9 @@ export async function GET(req: NextRequest) {
   try {
     const tienda = (await leerConfig()).tiendas.find((t) => t.id === tiendaId);
     if (!tienda) return volver("error=" + encodeURIComponent("Esa tienda no existe."));
-    if (!tienda.dropiMcp?.clientId) await guardarTienda({ ...tienda, dropiMcp: { clientId: await registrarCliente() } });
+    // Registro nuevo la primera vez o si cambió la dirección del CRM (otro dominio, local vs Netlify)
+    if (!tienda.dropiMcp?.clientId || tienda.dropiMcp.redirect !== redirectDropi())
+      await guardarTienda({ ...tienda, dropiMcp: { clientId: await registrarCliente(), redirect: redirectDropi() } });
     const clientId = (await leerConfig()).tiendas.find((t) => t.id === tiendaId)!.dropiMcp!.clientId;
     const verificador = randomBytes(32).toString("base64url");
     const desafio = createHash("sha256").update(verificador).digest("base64url");

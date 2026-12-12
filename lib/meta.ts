@@ -134,11 +134,42 @@ export function productoDeCampana(productos: Producto[], id: string, nombre: str
   const n = normal(nombre);
   return (
     productos.find((p) => p.campanasMeta?.includes(id)) ??
-    productos.find((p) => !p.campanasMeta?.length && p.palabrasMeta.some((w) => n.includes(normal(w)) || n.includes(palabraClave(w))))
+    productos.find((p) => !p.campanasManual && !p.campanasMeta?.length && p.palabrasMeta.some((w) => n.includes(normal(w)) || n.includes(palabraClave(w))))
   );
 }
 
 export const SIN_ASIGNAR = "sin-asignar";
+
+export interface GastoCampana {
+  id: string;
+  nombre: string;
+  gasto: number; // en la moneda de la tienda
+  chats: number;
+}
+
+/** Gasto y chats de cada campaña en el período (en vivo desde Meta), en la moneda de la tienda. */
+export async function gastoPorCampana(tienda: Tienda, desde: string, hasta: string, conexion?: ConexionMeta): Promise<Map<string, GastoCampana>> {
+  const o = origen(conexion);
+  const cuentas = o.cuentas.filter((c) => tienda.cuentasMeta.includes(c.id));
+  const tasa = tienda.tasaPauta ?? Number(process.env.COP_PER_USD ?? 4000);
+  const out = new Map<string, GastoCampana>();
+  for (const cuenta of cuentas) {
+    const filas = await todo(
+      `/${cuenta.id}/insights`,
+      { level: "campaign", time_range: JSON.stringify({ since: desde, until: hasta }), fields: "campaign_id,campaign_name,spend,actions,account_currency", limit: "500" },
+      o.token,
+    );
+    for (const f of filas) {
+      const gasto = Number(f.spend) / (f.account_currency === tienda.moneda ? 1 : tasa);
+      const chats = Number(f.actions?.find((a: any) => a.action_type === ACCION_CHAT)?.value ?? 0);
+      const previo = out.get(f.campaign_id) ?? { id: f.campaign_id, nombre: f.campaign_name, gasto: 0, chats: 0 };
+      previo.gasto += gasto || 0;
+      previo.chats += chats;
+      out.set(f.campaign_id, previo);
+    }
+  }
+  return out;
+}
 
 export interface ResultadoPauta {
   filas: PautaDia[];

@@ -65,6 +65,8 @@ export interface Producto {
   // Campañas de Meta asignadas a mano en Configuración (ids). Si está vacío se
   // usan las palabras: el nombre de campaña contiene alguna de palabrasMeta.
   campanasMeta?: string[];
+  // true si las campañas se eligieron desde el producto: entonces solo cuentan esas (no se adivina por nombre)
+  campanasManual?: boolean;
   palabrasMeta: string[];
   costos?: CostosProducto;
 }
@@ -223,6 +225,7 @@ export interface PedidoVolty {
 /** Sesión con el conector oficial de Dropi (https://mcp.dropi.co/mcp), con inicio de sesión de Dropi. */
 export interface ConexionDropiMcp {
   clientId: string; // registrado automáticamente en Dropi
+  redirect?: string; // dirección de regreso con la que se registró (si cambia el dominio, se registra de nuevo)
   accessToken?: string;
   refreshToken?: string;
   vence?: string; // ISO

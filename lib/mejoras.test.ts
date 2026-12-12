@@ -39,7 +39,7 @@ test("hoy se entrega: reparto y oficina, sin novedades ni terminados", () => {
 });
 
 test("qué funciona: tasa de recuperación por solución", () => {
-  const ficha = (solucion: "reprogramar" | "descuento") => ({ estado: "en_gestion" as const, actualizado: "", novedad: { detectada: "2026-12-01T10:00:00", estado: "solucionada" as const, solucion } });
+  const ficha = (solucion: "reprogramar" | "descuento") => ({ estado: "en_contacto" as const, actualizado: "", novedad: { detectada: "2026-12-01T10:00:00", estado: "solucionada" as const, solucion } });
   const filas = novedades(
     [ped("x", "ENTREGADO"), ped("y", "DEVOLUCION"), ped("z", "ENTREGADO")],
     { x: ficha("reprogramar"), y: ficha("reprogramar"), z: ficha("descuento") },
@@ -63,4 +63,14 @@ test("riesgo: bloqueado es alto y huella Dropi suma", () => {
   const conHuella = puntajeRiesgo({ ...base, huellaDropi: { fecha: "", encontrada: true, entrega: 25, devolucion: 75 } });
   assert.equal(conHuella.puntaje, 38);
   assert.equal(conHuella.nivel, "medio");
+});
+
+test("campañas amarradas a mano: no se adivinan por nombre", async () => {
+  const { productoDeCampana } = await import("./meta");
+  const belani = { id: "b", tiendaId: "t", nombre: "BELANI", palabrasMeta: ["BELANI"] };
+  const otro = { id: "o", tiendaId: "t", nombre: "OTRO", palabrasMeta: ["OTRO"], campanasMeta: ["123"], campanasManual: true };
+  assert.equal(productoDeCampana([belani, otro], "999", "Belani - CBO")?.id, "b");
+  assert.equal(productoDeCampana([belani, otro], "123", "Belani - CBO")?.id, "o");
+  // Belani elegida a mano sin campañas: ya no se le asigna por nombre
+  assert.equal(productoDeCampana([{ ...belani, campanasMeta: [], campanasManual: true }, otro], "999", "Belani - CBO"), undefined);
 });
