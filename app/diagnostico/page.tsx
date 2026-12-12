@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { supabaseUrl } from "@/lib/supabaseUrl";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,8 @@ const rolJwt = (v?: string) => {
 };
 
 export default async function Diagnostico() {
-  const url = process.env.SUPABASE_URL?.trim();
+  const original = process.env.SUPABASE_URL?.trim();
+  const url = supabaseUrl() || undefined;
   const anon = process.env.SUPABASE_ANON_KEY?.trim();
   const servicio = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   const filas: [string, string, boolean][] = [];
@@ -28,7 +30,7 @@ export default async function Diagnostico() {
   } catch {
     host = "no es una dirección válida";
   }
-  filas.push(["SUPABASE_URL", host, !!url && host.endsWith(".supabase.co") && !url.includes("/rest")]);
+  filas.push(["SUPABASE_URL", host + (original && original !== url ? " (se limpió lo que sobraba al final)" : ""), !!url && host.endsWith(".supabase.co")]);
   filas.push(["SUPABASE_ANON_KEY", `${tipoClave(anon)}${rolJwt(anon) ? ` · rol ${rolJwt(anon)}` : ""}`, !!anon && rolJwt(anon) !== "service_role" && !anon.startsWith("sb_secret_")]);
   filas.push(["SUPABASE_SERVICE_ROLE_KEY", `${tipoClave(servicio)}${rolJwt(servicio) ? ` · rol ${rolJwt(servicio)}` : ""}`, !!servicio && (rolJwt(servicio) === "service_role" || servicio.startsWith("sb_secret_"))]);
   filas.push(["CORREOS_PERMITIDOS", process.env.CORREOS_PERMITIDOS ? `${process.env.CORREOS_PERMITIDOS.split(",").length} correo(s)` : "vacío (entra cualquier usuario de Supabase)", true]);

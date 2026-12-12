@@ -1,10 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { supabaseUrl } from "@/lib/supabaseUrl";
 
 // Publicado: todo el panel (pantallas y API) pide sesión. En tu computador,
 // sin las variables de Supabase, no hace nada.
 export async function middleware(req: NextRequest) {
-  const url = process.env.SUPABASE_URL?.trim();
+  const url = supabaseUrl();
   const anon = process.env.SUPABASE_ANON_KEY?.trim();
   if (!url || !anon) return NextResponse.next();
 

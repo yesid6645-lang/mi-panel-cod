@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { supabaseUrl } from "../supabaseUrl";
 import type { ConexionMeta, Gestion, PautaDia, Pedido, PedidoShopify, PedidoVolty, Producto, Tienda } from "../types";
 import type { Almacen } from "./tipo";
 
@@ -9,7 +10,7 @@ import type { Almacen } from "./tipo";
 
 let cliente: SupabaseClient | null = null;
 const db = () =>
-  (cliente ??= createClient(process.env.SUPABASE_URL!.trim().replace(/\/rest\/v1\/?$/, "").replace(/\/$/, ""), process.env.SUPABASE_SERVICE_ROLE_KEY!.trim(), {
+  (cliente ??= createClient(supabaseUrl(), process.env.SUPABASE_SERVICE_ROLE_KEY!.trim(), {
     auth: { persistSession: false },
   }));
 

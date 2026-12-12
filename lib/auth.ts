@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
+import { supabaseUrl } from "./supabaseUrl";
 
 // Inicio de sesión con Supabase Auth (solo cuando el panel está publicado).
 // En tu computador, sin SUPABASE_URL/SUPABASE_ANON_KEY, no se pide sesión.
@@ -14,7 +15,7 @@ export const correoPermitido = (correo?: string | null) => {
 
 export async function clienteAuth() {
   const almacen = await cookies();
-  return createServerClient(process.env.SUPABASE_URL!.trim(), process.env.SUPABASE_ANON_KEY!.trim(), {
+  return createServerClient(supabaseUrl(), process.env.SUPABASE_ANON_KEY!.trim(), {
     cookies: {
       getAll: () => almacen.getAll(),
       setAll: (lista) => {
