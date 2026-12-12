@@ -70,7 +70,7 @@ export function BotonActualizar({ tiendaId, desde, hasta, ultima }: { tiendaId?:
       )}
       {res?.volty && (
         <span className={`text-xs ${res.volty.ok ? (res.volty.omitido ? "text-gray-400" : "text-emerald-600") : res.volty.omitido ? "text-gray-400" : "text-red-500"}`}>
-          VoltyChat: {res.volty.ok && !res.volty.omitido ? `${res.volty.pedidos} pedidos activos ✓` : res.volty.error}
+          VoltyChat: {res.volty.ok && res.volty.pedidos !== undefined ? `${res.volty.pedidos} pedidos activos ✓` : res.volty.error}
         </span>
       )}
       {res?.shopify && (

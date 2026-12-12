@@ -5,7 +5,8 @@ import { periodoDesdeParams, mismoTramoMesAnterior, ventana } from "@/lib/period
 import { estadoActual } from "@/lib/analisis";
 import { alertas } from "@/lib/alertas";
 import { cruzar, resumenShopify } from "@/lib/shopify";
-import { confirmacion, conVolty } from "@/lib/volty";
+import { conVolty, embudo } from "@/lib/volty";
+import type { ResumenVolty } from "@/lib/types";
 import { ventasDelPeriodo } from "@/lib/metrics";
 import { dinero, pct, veces, simboloMoneda } from "@/lib/formato";
 import { Kpi } from "@/components/Kpi";
@@ -68,10 +69,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <Kpi ayuda={explicar("esperada", r)} titulo="Ganancia esperada" valor={dinero(r.esperada)} actual={r.esperada} anterior={previo.esperada} nota="si todo lo despachado se entrega" />
         <Kpi ayuda={explicar("confirmada", r)} titulo="Ganancia confirmada" valor={dinero(r.confirmada)} actual={r.confirmada} anterior={previo.confirmada} nota="solo entregados, menos pauta y devoluciones" />
         <Kpi ayuda={explicar("bruta", r)} titulo="Ganancia bruta" valor={dinero(r.bruta)} actual={r.bruta} anterior={previo.bruta} nota="antes de pauta y devoluciones" />
-        <Kpi ayuda={explicar("ventas", r)} titulo="Ventas" valor={String(r.ventas)} actual={r.ventas} anterior={previo.ventas} />
+        <Kpi ayuda={explicar("ventas", r)} titulo="Ventas en Dropi" valor={String(r.ventas)} actual={r.ventas} anterior={previo.ventas} />
         <Kpi ayuda={explicar("pctDevolucion", r)} titulo="Tasa de devolución" valor={pct(r.pctDevolucion)} actual={r.pctDevolucion ?? 0} anterior={previo.pctDevolucion ?? 0} menorEsMejor />
         <Kpi ayuda={explicar("publicidad", r)} titulo="Publicidad" valor={dinero(r.publicidad)} nota={r.publicidad ? `ROAS ${veces(r.roas)} · CPA ${dinero(r.cpa)}` : "conecta Meta para ver la pauta"} />
       </section>
+
+      {tienda?.voltyResumen && <EmbudoVolty r={tienda.voltyResumen} enDropi={r.ventas} enDropiValor={r.ingresos} periodo={periodo} />}
 
       <section className="grid gap-4 lg:grid-cols-[2fr_1fr]">
         <div className="tarjeta p-5">
@@ -122,27 +125,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
       </section>
 
-      {tienda?.voltyResumen && (() => {
-        const c = confirmacion(tienda.voltyResumen);
-        const r = tienda.voltyResumen;
-        return (
-          <section className="tarjeta grid gap-4 p-5 md:grid-cols-5">
-            <div>
-              <div className="etiqueta">VoltyChat</div>
-              <h2 className="font-semibold">Confirmación de pedidos</h2>
-              <p className="text-xs text-gray-500">{r.desde} → {r.hasta} · {r.conversacionesNuevas} chats nuevos{r.sinLeer ? ` · ${r.sinLeer} sin leer` : ""}</p>
-            </div>
-            <div><div className="text-xs text-gray-500">Tasa de confirmación</div><div className="text-2xl font-semibold text-emerald-600">{pct(c.tasa)}</div><div className="text-xs text-gray-400">{c.confirmados} confirmados de {c.confirmados + c.cancelados}</div></div>
-            <div><div className="text-xs text-gray-500">Por confirmar</div><div className={`text-2xl font-semibold ${c.porConfirmar ? "text-amber-600" : ""}`}>{c.porConfirmar}</div></div>
-            <div><div className="text-xs text-gray-500">Cancelados</div><div className="text-2xl font-semibold text-red-500">{c.cancelados}</div></div>
-            <div>
-              <div className="text-xs text-gray-500">En novedad</div>
-              <div className={`text-2xl font-semibold ${c.novedad ? "text-red-500" : ""}`}>{c.novedad}</div>
-              {c.novedad > 0 && <Link href="/logistica" className="text-xs text-blue-600 hover:underline">Gestionar →</Link>}
-            </div>
-          </section>
-        );
-      })()}
 
       {shop && (
         <section className="tarjeta grid gap-4 p-5 md:grid-cols-4">
@@ -179,5 +161,77 @@ function Lista({ titulo, vacio, items }: { titulo: string; vacio: string; items:
         </Link>
       ))}
     </div>
+  );
+}
+
+/** Todo lo que entró por VoltyChat, cuadrado contra lo que está en Dropi, con su plata. */
+function EmbudoVolty({ r, enDropi, enDropiValor, periodo }: { r: ResumenVolty; enDropi: number; enDropiValor: number; periodo: { desde: string; hasta: string } }) {
+  if (r.desde !== periodo.desde)
+    return <div className="tarjeta p-5 text-sm text-gray-500">Embudo de VoltyChat: dale a <b>↻ Actualizar</b> para traer las cifras de este mes.</div>;
+  const e = embudo(r);
+  const k = r.kpis ?? {};
+  const total = e.recibidos.pedidos || 1;
+  const etapas = [
+    ["Por confirmar", e.porConfirmar, "bg-amber-400", "Esperando que el cliente confirme"],
+    ["Confirmados sin guía", e.sinGuia, "bg-sky-400", "Confirmados, aún sin despachar"],
+    ["En ruta", e.enRuta, "bg-blue-500", "Con guía, en tránsito o reparto"],
+    ["En novedad", e.novedad, "bg-orange-500", "Con novedad abierta"],
+    ["Entregados", e.entregados, "bg-emerald-500", "Ya cobrados"],
+    ["Devueltos", e.devueltos, "bg-red-500", "Se devolvieron"],
+    ["Cancelados", e.cancelados, "bg-gray-400", "Cancelados antes de salir"],
+  ] as const;
+  const tasa = (x?: number) => (x == null ? "—" : `${String(x).replace(".", ",")}%`);
+  return (
+    <section className="tarjeta space-y-5 p-5">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="etiqueta">Embudo de pedidos · VoltyChat</div>
+          <h2 className="text-lg font-semibold">
+            {e.recibidos.pedidos} pedidos recibidos · <span className="text-gray-600">{dinero(e.recibidos.valor)}</span>
+          </h2>
+          <p className="text-xs text-gray-500">
+            {r.desde} → {r.hasta} · cada pedido con su estado de hoy · {r.conversacionesNuevas} chats nuevos{r.sinLeer ? ` · ${r.sinLeer} sin leer` : ""}
+          </p>
+        </div>
+        <div className="rounded-xl bg-blue-50 px-4 py-2 text-sm">
+          <b>{enDropi}</b> en Dropi · {dinero(enDropiValor)}
+          <div className="text-xs text-gray-500">los que ya llegaron a Dropi (sin cancelados)</div>
+        </div>
+      </div>
+
+      <div className="flex h-4 overflow-hidden rounded-full bg-gray-100">
+        {etapas.map(([n, x, c]) => <div key={n} className={c} style={{ width: `${(x.pedidos / total) * 100}%` }} title={`${n}: ${x.pedidos}`} />)}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+        {etapas.map(([n, x, c, d]) => (
+          <div key={n} className="rounded-xl border border-gray-100 p-3">
+            <div className="flex items-center gap-1.5 text-xs text-gray-500"><span className={`h-2 w-2 rounded-full ${c}`} />{n}</div>
+            <div className="text-xl font-semibold">{x.pedidos} <span className="text-xs font-normal text-gray-400">{Math.round((x.pedidos / total) * 100)}%</span></div>
+            <div className="text-sm text-gray-700">{dinero(x.valor)}</div>
+            <div className="text-[11px] text-gray-400">{d}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid gap-px overflow-hidden rounded-xl bg-gray-100 sm:grid-cols-4 lg:grid-cols-8">
+        {[
+          ["Tasa de confirmación", tasa(k.tasa_confirmacion), `${k.confirmados ?? "—"} confirmados`],
+          ["Tasa de cancelación", tasa(k.tasa_cancelacion), `${k.cancelados ?? "—"} cancelados`],
+          ["Despachados", String(k.despachados ?? "—"), "con guía o más adelante"],
+          ["Tasa de entrega", tasa(k.tasa_entrega), `${k.entregados ?? "—"} de ${k.terminados ?? "—"} terminados`],
+          ["Tasa de devolución", tasa(k.tasa_devolucion), `${k.devueltos ?? "—"} devueltos`],
+          ["Tasa de novedad", tasa(k.tasa_novedad), `${k.tuvieron_novedad ?? "—"} tuvieron novedad`],
+          ["Ticket promedio", k.ticket_promedio != null ? dinero(k.ticket_promedio) : "—", `${k.unidades ?? "—"} unidades`],
+          ["Pedidos por chat", r.conversacionesNuevas ? `${Math.round((e.recibidos.pedidos / r.conversacionesNuevas) * 100)}%` : "—", "pedidos ÷ chats nuevos"],
+        ].map(([t, v, s]) => (
+          <div key={t} className="bg-white p-3">
+            <div className="text-[11px] uppercase tracking-wide text-gray-500">{t}</div>
+            <div className="text-lg font-semibold tabular-nums">{v}</div>
+            <div className="text-[11px] text-gray-400">{s}</div>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }

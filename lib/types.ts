@@ -125,7 +125,11 @@ export interface PedidoVolty {
 export interface ResumenVolty {
   desde: string;
   hasta: string;
-  porEstado: Record<string, number>;
+  porEstado: Record<string, number>; // pedidos por estado de hoy
+  ventasPorEstado?: Record<string, number>; // plata por estado (los cancelados vienen en 0)
+  kpis?: Record<string, number>; // totales y tasas de VoltyChat (pedidos, despachados, tasa_entrega…)
+  canceladosValor?: number; // lo que sumaban los pedidos cancelados
+  moneda?: string;
   conversacionesNuevas: number;
   sinLeer: number;
 }

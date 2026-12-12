@@ -66,15 +66,16 @@ export async function actualizar(tiendaId: string, per: Periodo, fuente: "dropi"
   if (fuente === "todo" || fuente === "volty") {
     const hace = Date.now() - Date.parse(tienda.ultimaActualizacion?.volty ?? "2000-01-01");
     if (!tienda.voltyToken) out.volty = { ok: false, omitido: true, error: "sin conectar" };
-    // Tope diario de teléfonos en VoltyChat: no más de una vez cada 15 minutos
-    else if (hace < 15 * 60e3) out.volty = { ok: true, omitido: true, error: "actualizado hace menos de 15 min" };
     else
       try {
-        const [ps, resumen] = await Promise.all([traerPedidosVolty(tienda), resumenVolty(tienda, per.desde, per.hasta)]);
-        await reemplazarPedidosVolty(tiendaId, ps);
-        tienda.voltyResumen = resumen;
-        tienda.ultimaActualizacion = { ...tienda.ultimaActualizacion, volty: ahora };
-        out.volty = { ok: true, pedidos: ps.length };
+        // Las cifras del mes siempre; la lista de pedidos (gasta el tope diario de teléfonos) como mucho cada 15 min
+        tienda.voltyResumen = await resumenVolty(tienda, per.desde, per.hasta);
+        if (hace >= 15 * 60e3) {
+          const ps = await traerPedidosVolty(tienda);
+          await reemplazarPedidosVolty(tiendaId, ps);
+          tienda.ultimaActualizacion = { ...tienda.ultimaActualizacion, volty: ahora };
+          out.volty = { ok: true, pedidos: ps.length };
+        } else out.volty = { ok: true, pedidos: undefined, error: "cifras ✓ (pedidos actualizados hace menos de 15 min)" };
       } catch (e) {
         out.volty = { ok: false, error: (e as Error).message };
       }

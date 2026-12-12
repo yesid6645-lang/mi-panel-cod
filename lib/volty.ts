@@ -21,17 +21,23 @@ export const NOMBRE_ESTADO: Record<string, string> = {
   indemnizacion: "Indemnización", cancelado: "Cancelado",
 };
 
-async function pedir(t: Tienda, ruta: string, params: Record<string, string | string[]>) {
+async function pedir(t: Tienda, ruta: string, params: Record<string, string | string[]>, intento = 0): Promise<any> {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) for (const x of [v].flat()) q.append(k, x);
   // Sin llave guardada, en el entorno de Claude la agrega la red
   const res = await fetch(`${BASE}${ruta}?${q}`, { headers: t.voltyToken ? { Authorization: `Bearer ${t.voltyToken}` } : {} });
   const json: any = await res.json().catch(() => ({}));
+  // Límite por minuto: esperar un momento y reintentar (el tope diario no se reintenta)
+  if (res.status === 429 && (json?.error?.codigo ?? json?.codigo) !== "tope_diario" && intento < 2) {
+    await new Promise((r) => setTimeout(r, 1500 * (intento + 1)));
+    return pedir(t, ruta, params, intento + 1);
+  }
   if (!res.ok) {
     const codigo = json?.error?.codigo ?? json?.codigo ?? "";
     if (res.status === 401) throw new Error("VoltyChat rechazó la llave: venció o fue revocada. Crea una nueva en VoltyChat → Configuración → API REST.");
     if (codigo === "area" || res.status === 403) throw new Error(`La llave de VoltyChat no tiene acceso a esta área (${ruta}). Agrégale el área en VoltyChat.`);
-    if (res.status === 429) throw new Error("VoltyChat: se llegó al tope de consultas por hoy o por minuto. Intenta más tarde.");
+    if (res.status === 429)
+      throw new Error((json?.error?.codigo ?? json?.codigo) === "tope_diario" ? "VoltyChat: se llegó al tope diario de pedidos con teléfono; mañana se reinicia." : "VoltyChat: muchas consultas seguidas; intenta en un minuto.");
     throw new Error(`VoltyChat respondió ${res.status}: ${json?.error?.mensaje ?? json?.mensaje ?? ""}`);
   }
   return json.datos;
@@ -66,18 +72,66 @@ export async function traerPedidosVolty(t: Tienda, diasAtras = 60): Promise<Pedi
 }
 
 /** Cifras del período: pedidos por estado y conversaciones (no gasta el tope de teléfonos). */
+const KPIS = [
+  "pedidos", "ventas", "ticket_promedio", "unidades", "por_confirmar", "confirmados", "despachados", "en_transito",
+  "novedad_abierta", "tuvieron_novedad", "entregados", "devueltos", "cancelados", "terminados",
+  "tasa_confirmacion", "tasa_cancelacion", "tasa_entrega", "tasa_devolucion", "tasa_novedad",
+];
+
+/**
+ * Cifras del período (no gastan el tope de teléfonos, salvo los cancelados,
+ * que se piden uno a uno para saber cuánta plata se cayó).
+ */
 export async function resumenVolty(t: Tienda, desde: string, hasta: string): Promise<ResumenVolty> {
-  const d = await pedir(t, "/metricas/resumen", { desde, hasta });
+  // Una tras otra: VoltyChat limita las consultas por minuto
+  const res = await pedir(t, "/metricas/resumen", { desde, hasta });
+  const tot = await pedir(t, "/metricas/pedidos", { desde, hasta, metricas: KPIS });
+  const est = await pedir(t, "/metricas/pedidos", { desde, hasta, agrupar_por: "estado", metricas: ["pedidos", "ventas"], limite: "20" });
+  const porEstado: Record<string, number> = {};
+  const ventasPorEstado: Record<string, number> = {};
+  for (const g of est.grupos ?? []) {
+    porEstado[g.valores.estado] = g.pedidos;
+    ventasPorEstado[g.valores.estado] = g.ventas;
+  }
+  let canceladosValor = 0;
+  if (porEstado.cancelado)
+    for (let pagina = 1; pagina <= 10; pagina++) {
+      const d = await pedir(t, "/pedidos", { estado: "cancelado", desde, hasta, limite: "50", pagina: String(pagina) });
+      canceladosValor += (d.pedidos ?? []).reduce((a: number, p: any) => a + Number(p.total ?? 0), 0);
+      if ((d.pedidos ?? []).length < 50) break;
+    }
   return {
     desde,
     hasta,
-    porEstado: d.pedidos?.porEstado ?? {},
-    conversacionesNuevas: Number(d.conversaciones?.nuevas ?? 0),
-    sinLeer: Number(d.conversaciones?.sinLeerAhora ?? 0),
+    porEstado,
+    ventasPorEstado,
+    kpis: tot.totales ?? {},
+    canceladosValor,
+    moneda: tot.moneda ?? undefined,
+    conversacionesNuevas: Number(res.conversaciones?.nuevas ?? 0),
+    sinLeer: Number(res.conversaciones?.sinLeerAhora ?? 0),
   };
 }
 
-/** Confirmación: de los pedidos que ya se decidieron, cuántos siguieron adelante. */
+/** Etapas del embudo: cuántos pedidos y cuánta plata hay en cada una. */
+export function embudo(r: ResumenVolty) {
+  const n = (...ks: string[]) => ks.reduce((a, k) => a + (r.porEstado[k] ?? 0), 0);
+  const v = (...ks: string[]) => ks.reduce((a, k) => a + (r.ventasPorEstado?.[k] ?? 0), 0);
+  const sinGuia = ["confirmado", "por_despachar", "sin_guia", "sincronizado"];
+  const enRuta = ["guia_generada", "en_transito", "en_reparto", "en_oficina"];
+  return {
+    recibidos: { pedidos: n(...Object.keys(r.porEstado)), valor: v(...Object.keys(r.porEstado)) + (r.canceladosValor ?? 0) },
+    cancelados: { pedidos: n("cancelado"), valor: r.canceladosValor ?? 0 },
+    porConfirmar: { pedidos: n("pendiente_confirmacion", "confirmando"), valor: v("pendiente_confirmacion", "confirmando") },
+    sinGuia: { pedidos: n(...sinGuia), valor: v(...sinGuia) },
+    enRuta: { pedidos: n(...enRuta), valor: v(...enRuta) },
+    novedad: { pedidos: n("novedad"), valor: v("novedad") },
+    entregados: { pedidos: n("entregado"), valor: v("entregado") },
+    devueltos: { pedidos: n("devolucion", "indemnizacion"), valor: v("devolucion", "indemnizacion") },
+  };
+}
+
+/** Confirmación con los conteos por estado (si no hay KPIs de VoltyChat). */
 export function confirmacion(r: ResumenVolty) {
   const n = (k: string) => r.porEstado[k] ?? 0;
   const total = Object.values(r.porEstado).reduce((a, b) => a + b, 0);
