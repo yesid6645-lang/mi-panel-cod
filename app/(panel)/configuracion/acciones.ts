@@ -41,7 +41,8 @@ export async function guardarTienda(form: FormData) {
     ? {
         dominio,
         token: form.get("shopifyBorrarToken") ? undefined : texto("shopifyToken") || previo?.token,
-        clientId: texto("shopifyClientId") || previo?.clientId,
+        // El client ID son 32 caracteres hexadecimales: se descarta lo que el navegador haya autocompletado alrededor (p. ej. un correo)
+        clientId: (texto("shopifyClientId").match(/[0-9a-f]{32}/i)?.[0] ?? texto("shopifyClientId")) || previo?.clientId,
         clientSecret: texto("shopifyClientSecret") || previo?.clientSecret,
       }
     : undefined;
