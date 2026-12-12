@@ -7,6 +7,7 @@ import { numeroWhatsapp, textoHoras } from "@/lib/paises";
 import { dinero, pct } from "@/lib/formato";
 import { HistorialGestion } from "@/components/HistorialGestion";
 import { VerificarMapa } from "@/components/VerificarMapa";
+import { ConsultarHuella } from "@/components/ConsultarHuella";
 import { BotonActualizar } from "@/components/BotonActualizar";
 import { corregirDireccion, decidir } from "./acciones";
 import type { EstadoValidacion } from "@/lib/types";
@@ -60,7 +61,9 @@ export default async function Direcciones({ searchParams }: { searchParams: Prom
   const lista = de[bandeja];
   const sinDireccion = pend.filter((f) => !f.direccion);
   const sinMapa = pend.filter((f) => f.direccion && !f.ficha.geo);
-  const huellaMala = pend.filter((f) => f.evaluacion.huella.nivel === "mala");
+  const sinHuella = pend.filter((f) => !f.ficha.huellaDropi || f.ficha.huellaDropi.error);
+  const conDropi = !!tienda?.dropiMcp?.accessToken;
+  const huellaMala = pend.filter((f) => f.evaluacion.huella.nivel === "mala" || (f.ficha.huellaDropi?.devolucion ?? 0) >= 50);
   const noForza = pend.filter((f) => f.volty.transportadora && !/forza/i.test(f.volty.transportadora));
   const hoy = new Date().toISOString().slice(0, 10);
 
@@ -104,7 +107,12 @@ export default async function Direcciones({ searchParams }: { searchParams: Prom
             {l} {de[k].length}
           </Link>
         ))}
-        <span className="ml-auto">
+        <span className="ml-auto flex flex-wrap gap-2">
+          {conDropi ? (
+            <ConsultarHuella tiendaId={tienda!.id} texto={`🧬 Huella Dropi de los ${sinHuella.length} pendientes`} items={sinHuella.map((f) => ({ id: f.id, telefono: f.volty.telefono }))} />
+          ) : (
+            <Link href="/configuracion" className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-700">🧬 Conectar huella Dropi</Link>
+          )}
           <VerificarMapa texto={`🗺️ Buscar en el mapa los ${sinMapa.length} pendientes`} items={sinMapa.map((f) => ({ id: f.id, direccion: f.direccion, ciudad: f.ciudad, departamento: f.departamento }))} />
         </span>
       </div>
@@ -117,7 +125,7 @@ export default async function Direcciones({ searchParams }: { searchParams: Prom
 
       <div className="space-y-3">
         {lista.length === 0 && <div className="tarjeta p-8 text-center text-sm text-emerald-600">✓ No hay pedidos en esta bandeja.</div>}
-        {lista.map((f) => <PanelDireccion key={f.id} f={f} pais={pais} tiendaId={tienda?.id ?? ""} />)}
+        {lista.map((f) => <PanelDireccion key={f.id} f={f} pais={pais} tiendaId={tienda?.id ?? ""} conDropiPanel={conDropi} />)}
       </div>
 
       <p className="text-xs text-gray-400">
@@ -127,7 +135,7 @@ export default async function Direcciones({ searchParams }: { searchParams: Prom
   );
 }
 
-function PanelDireccion({ f, pais, tiendaId }: { f: FilaDireccion; pais: string; tiendaId: string }) {
+function PanelDireccion({ f, pais, tiendaId, conDropiPanel }: { f: FilaDireccion; pais: string; tiendaId: string; conDropiPanel: boolean }) {
   const e = f.evaluacion;
   const luz = LUZ[e.semaforo];
   const h = e.huella;
@@ -152,7 +160,10 @@ function PanelDireccion({ f, pais, tiendaId }: { f: FilaDireccion; pais: string;
             {h.nivel === "mala" && <span className="font-semibold text-red-600"> · huella mala</span>}
           </div>
         </div>
-        <span className="text-xs text-gray-500">hace {textoHoras(f.horas)}</span>
+        <span className="text-xs text-gray-500">
+          {f.ficha.huellaDropi?.encontrada && <span className={`mr-2 rounded-full px-2 py-0.5 ${(f.ficha.huellaDropi.devolucion ?? 0) >= 50 ? "bg-red-100 text-red-700" : (f.ficha.huellaDropi.devolucion ?? 0) >= 25 ? "bg-amber-100 text-amber-700" : "bg-emerald-100 text-emerald-700"}`}>Dropi: {f.ficha.huellaDropi.riesgo} · {f.ficha.huellaDropi.devolucion}% dev.</span>}
+          hace {textoHoras(f.horas)}
+        </span>
         <span className="text-xs text-blue-600 group-open:hidden">Revisar ▾</span>
       </summary>
 
@@ -188,7 +199,33 @@ function PanelDireccion({ f, pais, tiendaId }: { f: FilaDireccion; pais: string;
           </div>
 
           <div className="rounded-xl bg-white p-3">
-            <div className="etiqueta mb-1">Huella del cliente (tus tiendas)</div>
+            <div className="mb-1 flex items-center justify-between">
+              <span className="etiqueta">Huella en Dropi (todas las tiendas)</span>
+              {conDropiPanel && <ConsultarHuella tiendaId={tiendaId} texto={f.ficha.huellaDropi ? "🔁 Volver a consultar" : "🧬 Consultar"} items={[{ id: f.id, telefono: f.volty.telefono }]} />}
+            </div>
+            {!conDropiPanel ? (
+              <div className="text-gray-500">Conecta la huella de Dropi en Tiendas y conexiones.</div>
+            ) : !f.ficha.huellaDropi ? (
+              <div className="text-gray-500">Aún no consultada.</div>
+            ) : f.ficha.huellaDropi.error ? (
+              <div className="text-red-500">{f.ficha.huellaDropi.error}</div>
+            ) : !f.ficha.huellaDropi.encontrada ? (
+              <div className="text-gray-500">Dropi no encontró huella para este teléfono.</div>
+            ) : !f.ficha.huellaDropi.entrega && !f.ficha.huellaDropi.devolucion ? (
+              <div className="text-gray-500">{f.ficha.huellaDropi.tipo} · {f.ficha.huellaDropi.riesgo}: sin pedidos terminados todavía (no hay datos suficientes).</div>
+            ) : (
+              <div className="grid grid-cols-4 gap-2 text-center">
+                <div><div className="text-sm font-semibold">{f.ficha.huellaDropi.tipo}</div><div className="text-[11px] text-gray-500">comprador</div></div>
+                <div><div className={`text-sm font-semibold ${(f.ficha.huellaDropi.devolucion ?? 0) >= 50 ? "text-red-600" : ""}`}>{f.ficha.huellaDropi.riesgo}</div><div className="text-[11px] text-gray-500">riesgo</div></div>
+                <div><div className="text-lg font-semibold text-emerald-600">{f.ficha.huellaDropi.entrega}%</div><div className="text-[11px] text-gray-500">entrega</div></div>
+                <div><div className="text-lg font-semibold text-red-600">{f.ficha.huellaDropi.devolucion}%</div><div className="text-[11px] text-gray-500">devolución</div></div>
+              </div>
+            )}
+            <p className="mt-1 text-[11px] text-gray-400">Dropi entrega porcentajes, no cantidades. Los porcentajes no suman 100: lo que falta son pedidos aún en camino.</p>
+          </div>
+
+          <div className="rounded-xl bg-white p-3">
+            <div className="etiqueta mb-1">Huella en tus tiendas (cantidades)</div>
             {h.pedidos === 0 ? (
               <div className="text-gray-500">Cliente nuevo: sin pedidos anteriores.</div>
             ) : (

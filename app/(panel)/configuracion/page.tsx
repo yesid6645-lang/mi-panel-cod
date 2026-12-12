@@ -9,7 +9,7 @@ const fecha = (iso?: string) =>
   iso ? new Date(iso).toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "medium", timeStyle: "short" }) : "—";
 const campo = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm";
 
-export default async function Configuracion({ searchParams }: { searchParams: Promise<{ error?: string; conectado?: string; nueva?: string }> }) {
+export default async function Configuracion({ searchParams }: { searchParams: Promise<{ error?: string; conectado?: string; nueva?: string; dropi?: string }> }) {
   const sp = await searchParams;
   // Aquí no se necesitan pedidos, solo productos y conexiones
   const { db, tienda, tiendas } = await leerTienda("9999-12-31");
@@ -31,6 +31,7 @@ export default async function Configuracion({ searchParams }: { searchParams: Pr
       <h1 className="text-2xl font-semibold">Tiendas y conexiones</h1>
 
       {sp.error && <div className="tarjeta border-red-200 bg-red-50 p-4 text-sm text-red-700">{sp.error}</div>}
+      {sp.dropi && <div className="tarjeta border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">¡Huella de Dropi conectada! Ya puedes consultarla en Confirmación de direcciones.</div>}
       {sp.conectado && <div className="tarjeta border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">¡Meta quedó conectado! Ahora elige las cuentas publicitarias de cada tienda.</div>}
 
       <MetaTarjeta meta={db.meta} dias={dias} />
@@ -144,6 +145,15 @@ function FormTienda({ tienda, meta, abierta }: { tienda: Tienda; meta?: Conexion
         </span>
       </summary>
       <p className="mt-2 text-xs text-gray-400">Última actualización de Dropi: {fecha(tienda.ultimaActualizacion?.dropi)}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-orange-50 p-3 text-sm">
+        <span>
+          🧬 <b>Huella de compradores (conector oficial de Dropi):</b>{" "}
+          {tienda.dropiMcp?.accessToken ? `conectada${tienda.dropiMcp.conectado ? " el " + fecha(tienda.dropiMcp.conectado) : ""}` : "sin conectar"}
+        </span>
+        <a href={`/api/dropi/login?tienda=${tienda.id}`} className="rounded-lg bg-orange-600 px-3 py-1.5 text-white">
+          {tienda.dropiMcp?.accessToken ? "Volver a conectar" : "Conectar huella Dropi"}
+        </a>
+      </div>
       <div className="mt-4"><CamposTienda tienda={tienda} meta={meta} /></div>
       <form action={eliminarTienda} className="mt-3 text-right">
         <input type="hidden" name="id" value={tienda.id} />

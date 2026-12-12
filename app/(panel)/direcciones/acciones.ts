@@ -5,6 +5,8 @@ import { guardarGestion, leerGestion, leerConfig } from "@/lib/db";
 import { usuarioActual } from "@/lib/auth";
 import { geocodificar } from "@/lib/validacion";
 import { etiquetarPedidoVolty } from "@/lib/volty";
+import { huellaDropi } from "@/lib/dropiMcp";
+import { guardarTienda } from "@/lib/db";
 import type { EstadoValidacion, Gestion } from "@/lib/types";
 
 async function guardarValidacion(id: string, cambio: (g: Gestion | undefined) => Gestion) {
@@ -69,4 +71,24 @@ export async function decidir(form: FormData) {
     historial: [...(g?.historial ?? []), { fecha: new Date().toISOString(), autor, tipo: "nota", texto: ETIQUETAS[estado].nota + avisoVolty }],
     actualizado: new Date().toISOString(),
   }));
+}
+
+/** Consulta la huella de Dropi del comprador y la guarda en el pedido. Devuelve el error, si hubo. */
+export async function consultarHuella(id: string, tiendaId: string, telefono: string): Promise<string | null> {
+  const tienda = (await leerConfig()).tiendas.find((t) => t.id === tiendaId);
+  if (!tienda) return "Esa tienda no existe.";
+  try {
+    const { huella, conexion } = await huellaDropi(tienda, telefono);
+    // Si el token se renovó, se guarda para la próxima
+    if (conexion.accessToken !== tienda.dropiMcp?.accessToken) await guardarTienda({ ...tienda, dropiMcp: conexion });
+    await guardarValidacion(id, (g) => ({
+      ...g,
+      estado: g?.estado ?? "nuevo",
+      validacion: { ...(g?.validacion ?? { estado: "pendiente" }), huellaDropi: huella },
+      actualizado: new Date().toISOString(),
+    }));
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
 }

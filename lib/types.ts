@@ -170,7 +170,8 @@ export interface FichaValidacion {
   direccion?: string; // dirección corregida a mano (reemplaza la de Shopify)
   ciudad?: string;
   departamento?: string;
-  geo?: import("./validacion").Geocodificacion; // última búsqueda en Google Maps
+  geo?: import("./validacion").Geocodificacion; // última búsqueda en el mapa
+  huellaDropi?: HuellaDropi; // última consulta de huella en Dropi
   por?: string;
   fecha?: string;
 }
@@ -219,6 +220,26 @@ export interface PedidoVolty {
   productos: string;
 }
 
+/** Sesión con el conector oficial de Dropi (https://mcp.dropi.co/mcp), con inicio de sesión de Dropi. */
+export interface ConexionDropiMcp {
+  clientId: string; // registrado automáticamente en Dropi
+  accessToken?: string;
+  refreshToken?: string;
+  vence?: string; // ISO
+  conectado?: string; // ISO
+}
+
+/** Huella de Dropi de un comprador (todas las tiendas de Dropi). Sin conteos: Dropi no los entrega. */
+export interface HuellaDropi {
+  fecha: string;
+  encontrada: boolean;
+  tipo?: string; // buyer_type, tal cual lo da Dropi
+  riesgo?: string; // risk_label, tal cual
+  entrega?: number; // % de probabilidad de entrega
+  devolucion?: number; // % de probabilidad de devolución
+  error?: string;
+}
+
 /** Cifras de VoltyChat de un rango (sin datos de clientes). */
 export interface ResumenVolty {
   desde: string;
@@ -250,6 +271,7 @@ export interface Tienda {
   cuentasMeta: string[]; // ids act_XXXX de esta tienda
   shopify?: ConexionShopify;
   voltyToken?: string; // llave vc_live_… de VoltyChat → Configuración → API REST
+  dropiMcp?: ConexionDropiMcp; // conector oficial de Dropi (huella de compradores)
   voltyResumen?: ResumenVolty; // cifras del período, de la última actualización
   contadores?: { novedadesNuevas: number; novedadesAbiertas: number; actualizado: string }; // para el menú y las notificaciones
   tasaPauta?: number; // unidades de la moneda de la pauta por 1 de la tienda (p. ej. 3900 COP por USD)

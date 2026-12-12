@@ -50,7 +50,7 @@ export function pedidosPorValidar(o: {
         corregida: !!f?.direccion,
         ficha: f ?? { estado: "pendiente" as const },
         gestion: g,
-        evaluacion: evaluar({ direccion, ciudad, departamento, transportadora: v.transportadora, telefono: v.telefono, pedidos: o.historial, geo: f?.geo }),
+        evaluacion: evaluar({ direccion, ciudad, departamento, transportadora: v.transportadora, telefono: v.telefono, pedidos: o.historial, geo: f?.geo, huellaDropi: f?.huellaDropi }),
         horas: horasDesde(v.creadoEn, o.pais),
       };
     })

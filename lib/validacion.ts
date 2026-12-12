@@ -1,4 +1,4 @@
-import type { Pedido } from "./types";
+import type { HuellaDropi, Pedido } from "./types";
 import { COBERTURA_FORZA_GT } from "./cobertura/forza-gt";
 import { ultimos8 } from "./shopify";
 
@@ -238,6 +238,7 @@ export function evaluar(o: {
   pedidos: Pedido[];
   excluirId?: string;
   geo?: Geocodificacion;
+  huellaDropi?: HuellaDropi;
 }): Evaluacion {
   const r: Revision[] = [];
   const texto = normal(o.direccion);
@@ -275,6 +276,14 @@ export function evaluar(o: {
   if (h.nivel === "mala") r.push({ nivel: "rojo", texto: `Huella mala: ${h.devueltos} devoluciones de ${h.entregados + h.devueltos} pedidos terminados.` });
   else if (h.nivel === "regular") r.push({ nivel: "amarillo", texto: `Ya devolvió 1 pedido (${h.entregados} entregados).` });
   else if (h.nivel === "buena") r.push({ nivel: "verde", texto: `Cliente con ${h.entregados} pedidos entregados.` });
+
+  // Huella de Dropi (todas las tiendas de Dropi). Sin pedidos terminados = sin datos, no es riesgo
+  const hd = o.huellaDropi;
+  if (hd?.encontrada && !hd.error && (hd.entrega || hd.devolucion)) {
+    const dev = hd.devolucion ?? 0;
+    const txt = `Huella Dropi: ${hd.riesgo ?? "—"} · ${hd.tipo ?? ""} · ${hd.entrega ?? 0}% entrega, ${dev}% devolución.`;
+    r.push({ nivel: dev >= 50 ? "rojo" : dev >= 25 ? "amarillo" : "verde", texto: txt });
+  }
 
   // Mapa (Google u OpenStreetMap)
   const g = o.geo;
