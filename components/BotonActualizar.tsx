@@ -65,7 +65,7 @@ export function BotonActualizar({ tiendaId, desde, hasta, ultima }: { tiendaId?:
       )}
       {m?.ok && !!m.gastoSinAsignar && (
         <span className="text-xs text-amber-600">
-          {plata(m.gastoSinAsignar)} de campañas sin producto ({m.campanasSinAsignar?.join(", ")}). Asígnalas en Tiendas y conexiones.
+          {plata(m.gastoSinAsignar)} de campañas sin producto ({m.campanasSinAsignar?.join(", ")}). Amárralas en cada producto → 📣 Campañas.
         </span>
       )}
       {res?.volty && (

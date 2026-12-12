@@ -24,8 +24,14 @@ export async function traerPedidos(tienda: Tienda, desde: string, hasta: string)
       start: String(start),
     }).toString();
     const res = await fetch(url, { headers });
-    if (res.status === 401 || res.status === 403)
-      throw new Error(`Dropi rechazó el token de ${tienda.nombre}: genera uno nuevo en Dropi → Mis integraciones y pégalo en Tiendas y conexiones.`);
+    if (res.status === 401 || res.status === 403) {
+      const cuerpo = (await res.text()).replace(/\s+/g, " ").trim();
+      // Una página HTML (Cloudflare u otro firewall) no es un rechazo del token: Dropi bloqueó la conexión del servidor
+      if (/<html|cloudflare|attention required|access denied/i.test(cuerpo))
+        throw new Error(`Dropi bloqueó la conexión desde el servidor (${res.status}, no es el token). Respuesta: ${cuerpo.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 160)}`);
+      const fin = token ? `termina en …${token.slice(-4)}, ${token.length} caracteres` : "no hay token guardado";
+      throw new Error(`Dropi rechazó el token de ${tienda.nombre} (${res.status}; ${fin}; dirección ${base}). Dropi dice: ${cuerpo.slice(0, 160) || "(nada)"}. Si el token es el más reciente, revisa que esté completo y que la dirección sea la de tu país.`);
+    }
     if (!res.ok) throw new Error(`Dropi respondió ${res.status}: ${(await res.text()).slice(0, 300)}`);
     const json = await res.json();
     const lote: unknown[] = json.objects ?? [];

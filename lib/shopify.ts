@@ -22,8 +22,22 @@ async function token(t: Tienda, credenciales = false): Promise<string> {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "client_credentials", client_id: c.clientId, client_secret: c.clientSecret }),
   });
-  const json: any = await res.json().catch(() => ({}));
-  if (!res.ok || !json.access_token) throw new Error(`Shopify no entregó el token (${res.status}): ${json.error_description ?? json.error ?? "revisa el client id y secret"}`);
+  const texto = await res.text();
+  let json: any = {};
+  try {
+    json = JSON.parse(texto);
+  } catch {
+    // Respuesta que no es JSON (página de error): se muestra tal cual
+  }
+  if (!res.ok || !json.access_token) {
+    const detalle = json.error_description ?? json.error ?? json.errors ?? texto.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+    const pista = /app_not_installed|not installed/i.test(JSON.stringify(detalle))
+      ? "la app no está instalada en esta tienda: instálala desde el Dev Dashboard (Distribución → Instalar)"
+      : /invalid_client|client/i.test(JSON.stringify(detalle))
+        ? "el client ID o el secret no coinciden: cópialos de nuevo con el botón de copiar en el Dev Dashboard (Configuración de la app → Credenciales)"
+        : `revisa que el dominio sea el .myshopify.com (${dominio(c.dominio)}), y el client ID y secret`;
+    throw new Error(`Shopify no entregó el token (${res.status}): ${pista}. Shopify dice: ${typeof detalle === "string" ? detalle : JSON.stringify(detalle)}`);
+  }
   tokens.set(t.id, { token: json.access_token, vence: Date.now() + Number(json.expires_in ?? 3600) * 1000 });
   return json.access_token;
 }
