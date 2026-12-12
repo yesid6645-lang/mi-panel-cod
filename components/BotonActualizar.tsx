@@ -62,7 +62,7 @@ export function BotonActualizar({ tiendaId, desde, hasta, ultima }: { tiendaId?:
         <span className={`text-xs ${m.ok ? "text-emerald-600" : "text-red-500"}`}>
           Meta: {m.ok ? `gasto ${plata(m.gastoTotal ?? 0)} ✓` : m.error}
           {m.ok && m.conversiones && Object.keys(m.conversiones).length > 0 && (
-            <span className="text-gray-400"> · {Object.entries(m.conversiones).map(([mon, t]) => `${mon} ÷ ${t >= 100 ? Math.round(t) : t.toFixed(2)}`).join(", ")}</span>
+            <span className="text-gray-400"> · {Object.entries(m.conversiones).map(([mon, t]) => `${mon} ÷ ${t >= 100 ? Math.round(t) : t.toFixed(2)}`).join(", ")}{m.fuenteTasas ? ` (${m.fuenteTasas})` : ""}</span>
           )}
         </span>
       )}

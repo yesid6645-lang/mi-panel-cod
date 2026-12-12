@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { leerTienda, PAISES } from "@/lib/tiendas";
 import { diasParaVencer, DIAS_AVISO } from "@/lib/meta";
-import { tasaCuenta, redondo } from "@/lib/monedas";
+import { tasaCuenta, redondo, tasasDelDia } from "@/lib/monedas";
 import type { ConexionMeta, Tienda } from "@/lib/types";
 import { desconectarMeta, guardarTienda, eliminarTienda } from "./acciones";
 
@@ -136,7 +136,8 @@ function FormTienda({ tienda, meta, abierta }: { tienda: Tienda; meta?: Conexion
   );
 }
 
-function CamposTienda({ tienda, meta }: { tienda?: Tienda; meta?: ConexionMeta }) {
+async function CamposTienda({ tienda, meta }: { tienda?: Tienda; meta?: ConexionMeta }) {
+  const tasas = await tasasDelDia();
   return (
     <form action={guardarTienda} className="grid gap-4 md:grid-cols-2">
       {tienda && <input type="hidden" name="id" value={tienda.id} />}
@@ -160,8 +161,8 @@ function CamposTienda({ tienda, meta }: { tienda?: Tienda; meta?: ConexionMeta }
       </label>
       <label className="space-y-1 text-sm">
         <span className="font-medium">Tasa de la pauta <span className="font-normal text-gray-400">(si la cuenta paga en otra moneda)</span></span>
-        <input name="tasaPauta" type="number" step="any" defaultValue={tienda?.tasaPauta} placeholder={tienda && tienda.moneda !== "COP" ? `vacío = automático (≈ ${redondo(tasaCuenta({ moneda: tienda.moneda }, "COP").tasa)} COP por 1 ${tienda.moneda})` : "vacío = automático"} className={campo} />
-        <span className="block text-xs text-gray-400">Cuántos pesos de la cuenta de Meta vale 1 {tienda?.moneda ?? "unidad"} de la tienda. Si lo dejas vacío se calcula solo.</span>
+        <input name="tasaPauta" type="number" step="any" defaultValue={tienda?.tasaPauta} placeholder={tienda && tienda.moneda !== "COP" ? `vacío = tasa del día (hoy ≈ ${redondo(tasaCuenta({ moneda: tienda.moneda }, "COP", tasas.porUsd).tasa)} COP por 1 ${tienda.moneda})` : "vacío = tasa del día"} className={campo} />
+        <span className="block text-xs text-gray-400">Cuántos pesos de la cuenta de Meta vale 1 {tienda?.moneda ?? "unidad"} de la tienda. Déjalo vacío para usar la tasa del día ({tasas.fuente}). Pon un número solo si quieres una tasa fija.</span>
       </label>
       <label className="space-y-1 text-sm">
         <span className="font-medium">Tasa a dólares <span className="font-normal text-gray-400">(para la vista general; vacío si vende en USD)</span></span>

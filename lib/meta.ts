@@ -1,5 +1,5 @@
 import type { ConexionMeta, CuentaMeta, PautaDia, Producto, Tienda } from "./types";
-import { tasaCuenta } from "./monedas";
+import { tasaCuenta, tasasDelDia } from "./monedas";
 
 // Meta Ads: conexión por inicio de sesión con Facebook (como WinTrack) y lectura
 // del gasto diario y los chats por campaña, asignados a cada producto.
@@ -153,6 +153,7 @@ export async function gastoPorCampana(tienda: Tienda, desde: string, hasta: stri
   const o = origen(conexion);
   const cuentas = o.cuentas.filter((c) => tienda.cuentasMeta.includes(c.id));
   const out = new Map<string, GastoCampana>();
+  const { porUsd } = await tasasDelDia();
   for (const cuenta of cuentas) {
     const filas = await todo(
       `/${cuenta.id}/insights`,
@@ -160,7 +161,7 @@ export async function gastoPorCampana(tienda: Tienda, desde: string, hasta: stri
       o.token,
     );
     for (const f of filas) {
-      const gasto = Number(f.spend) / tasaCuenta(tienda, f.account_currency).tasa;
+      const gasto = Number(f.spend) / tasaCuenta(tienda, f.account_currency, porUsd).tasa;
       const chats = Number(f.actions?.find((a: any) => a.action_type === ACCION_CHAT)?.value ?? 0);
       const previo = out.get(f.campaign_id) ?? { id: f.campaign_id, nombre: f.campaign_name, gasto: 0, chats: 0 };
       previo.gasto += gasto || 0;
@@ -178,6 +179,7 @@ export interface ResultadoPauta {
   campanasSinAsignar: string[];
   avisos?: string[];
   conversiones?: Record<string, number>; // moneda de la cuenta → unidades por 1 de la tienda
+  fuenteTasas?: string;
 }
 
 /**
@@ -191,6 +193,7 @@ export async function traerPauta(tienda: Tienda, desde: string, hasta: string, p
   if (!cuentas.length) throw new Error(`Elige las cuentas publicitarias de ${tienda.nombre} en Configuración.`);
   // Si la cuenta paga en otra moneda (p. ej. COP para una tienda en GTQ) se pasa a la moneda de la tienda
   const avisos = new Set<string>();
+  const tasasHoy = await tasasDelDia();
   const conversiones = new Map<string, number>();
   const porClave = new Map<string, PautaDia>();
   const sinAsignar = new Map<string, number>();
@@ -209,7 +212,7 @@ export async function traerPauta(tienda: Tienda, desde: string, hasta: string, p
       token,
     );
     for (const fila of filas) {
-      const conv = tasaCuenta(tienda, fila.account_currency);
+      const conv = tasaCuenta(tienda, fila.account_currency, tasasHoy.porUsd);
       if (conv.aviso) avisos.add(conv.aviso);
       if (conv.tasa !== 1) conversiones.set(fila.account_currency, conv.tasa);
       const gasto = Number(fila.spend) / conv.tasa;
@@ -233,5 +236,6 @@ export async function traerPauta(tienda: Tienda, desde: string, hasta: string, p
     campanasSinAsignar: [...sinAsignar.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n),
     avisos: [...avisos],
     conversiones: Object.fromEntries(conversiones),
+    fuenteTasas: conversiones.size ? tasasHoy.fuente : undefined,
   };
 }

@@ -173,3 +173,25 @@ test("pauta: cuenta en COP y tienda en GTQ se convierte a quetzales", async () =
   assert.equal(tasaCuenta({ moneda: "USD", tasaPauta: 3900 }, "COP").tasa, 3900);
   assert.equal(tasaCuenta({ moneda: "COP" }, "COP").tasa, 1);
 });
+
+test("tasas del día: usa la TRM oficial y la tasa del quetzal; si fallan, el respaldo", async () => {
+  const { tasasDelDia, tasaCuenta } = await import("./monedas");
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (url: string) =>
+    url.includes("datos.gov.co")
+      ? new Response(JSON.stringify([{ valor: "4100.50", unidad: "COP", vigenciadesde: "2026-12-12T00:00:00.000" }]))
+      : new Response(JSON.stringify({ result: "success", rates: { USD: 1, COP: 4050, GTQ: 7.8 } }))) as unknown as typeof fetch;
+  try {
+    const t = await tasasDelDia(1e15);
+    assert.equal(t.porUsd.COP, 4100.5); // la TRM oficial manda sobre la otra fuente
+    assert.equal(t.porUsd.GTQ, 7.8);
+    assert.match(t.fuente, /TRM 2026-12-12/);
+    assert.equal(Math.round(tasaCuenta({ moneda: "GTQ" }, "COP", t.porUsd).tasa), 526);
+    globalThis.fetch = (async () => { throw new Error("sin red"); }) as unknown as typeof fetch;
+    const r = await tasasDelDia(2e15);
+    assert.match(r.fuente, /aproximada/);
+    assert.ok(r.porUsd.COP > 1000 && r.porUsd.GTQ > 5);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
