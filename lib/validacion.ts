@@ -57,7 +57,9 @@ const REQUISITOS: Record<Region, { clave: string; nombre: string; patron: RegExp
 export function coberturaForza(ciudad?: string, departamento?: string) {
   const c = normal(ciudad).replace(/^ciudad de /, "");
   const d = normal(departamento);
-  const enLista = COBERTURA_FORZA_GT.filter((x) => normal(x.municipio) === c || (c && c.includes(normal(x.municipio)) && normal(x.municipio).length > 4));
+  // Igual, o el municipio seguido de algo más ("guatemala zona 10"); no por contener la palabra
+  // (si no, "Santa María Chiquimula" se confundiría con "Chiquimula")
+  const enLista = COBERTURA_FORZA_GT.filter((x) => normal(x.municipio) === c || (c.startsWith(normal(x.municipio) + " ") && normal(x.municipio).length > 4));
   const exacto = enLista.find((x) => !d || normal(x.departamento) === d);
   return {
     cubre: !!exacto,
@@ -103,6 +105,7 @@ export function huella(telefono: string, pedidos: Pedido[], excluirId?: string):
 
 export interface Geocodificacion {
   fecha: string;
+  fuente?: "google" | "osm";
   encontrada: boolean;
   precision?: string; // ROOFTOP, RANGE_INTERPOLATED, GEOMETRIC_CENTER, APPROXIMATE
   direccionGoogle?: string;
@@ -115,11 +118,69 @@ export interface Geocodificacion {
   error?: string;
 }
 
-/** Busca la dirección en Google (solo Guatemala) y revisa que caiga en el municipio y departamento del cliente. */
+const parecido = (a?: string, b?: string) => !!a && !!b && (normal(a).includes(normal(b)) || normal(b).includes(normal(a)));
+
+/** Link para abrir la dirección en Google Maps (gratis, se revisa a mano). */
+export const linkGoogleMaps = (direccion: string, ciudad: string, departamento: string) =>
+  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([direccion, ciudad, departamento, "Guatemala"].filter(Boolean).join(", "))}`;
+
+/**
+ * Busca la dirección y revisa que caiga en el municipio y departamento del
+ * cliente. Con GOOGLE_MAPS_KEY usa Google; sin ella, OpenStreetMap (gratis,
+ * sin clave, máximo 1 consulta por segundo).
+ */
 export async function geocodificar(direccion: string, ciudad: string, departamento: string): Promise<Geocodificacion> {
-  const clave = process.env.GOOGLE_MAPS_KEY?.trim();
+  return process.env.GOOGLE_MAPS_KEY?.trim() ? geocodificarGoogle(direccion, ciudad, departamento) : geocodificarOsm(direccion, ciudad, departamento);
+}
+
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function nominatim(q: string): Promise<any | null> {
+  const url = `https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q, countrycodes: "gt", format: "jsonv2", addressdetails: "1", limit: "1", "accept-language": "es" })}`;
+  // La política de OpenStreetMap pide identificar la app
+  const res = await fetch(url, { headers: { "User-Agent": "CRM-Service/1.0 (panel interno de pedidos)" } });
+  if (!res.ok) throw new Error(`OpenStreetMap respondió ${res.status}`);
+  const lista: any[] = await res.json();
+  return lista[0] ?? null;
+}
+
+async function geocodificarOsm(direccion: string, ciudad: string, departamento: string): Promise<Geocodificacion> {
   const fecha = new Date().toISOString();
-  if (!clave) return { fecha, encontrada: false, error: "sin clave de Google Maps" };
+  try {
+    // 1) La dirección completa; 2) si no aparece, solo municipio + departamento (para saber si existen juntos)
+    let r = direccion ? await nominatim([direccion, ciudad, departamento, "Guatemala"].filter(Boolean).join(", ")) : null;
+    let soloMunicipio = false;
+    if (!r) {
+      await esperar(1100);
+      r = await nominatim([ciudad, departamento, "Guatemala"].filter(Boolean).join(", "));
+      soloMunicipio = true;
+    }
+    if (!r) return { fecha, fuente: "osm", encontrada: false };
+    const a = r.address ?? {};
+    const municipio = a.city ?? a.town ?? a.municipality ?? a.village ?? a.county ?? a.hamlet;
+    const depto = a.state;
+    const precisa = !soloMunicipio && !["city", "town", "municipality", "county", "state", "administrative"].includes(r.addresstype ?? r.type);
+    return {
+      fecha,
+      fuente: "osm",
+      encontrada: !soloMunicipio,
+      precision: precisa ? "ROOFTOP" : "APPROXIMATE",
+      direccionGoogle: r.display_name,
+      municipio,
+      departamento: depto,
+      lat: Number(r.lat),
+      lng: Number(r.lon),
+      coincideDepartamento: depto ? parecido(depto, departamento) : undefined,
+      coincideMunicipio: municipio ? parecido(municipio, ciudad) || parecido(a.county, ciudad) : undefined,
+    };
+  } catch (e) {
+    return { fecha, fuente: "osm", encontrada: false, error: (e as Error).message };
+  }
+}
+
+async function geocodificarGoogle(direccion: string, ciudad: string, departamento: string): Promise<Geocodificacion> {
+  const clave = process.env.GOOGLE_MAPS_KEY!.trim();
+  const fecha = new Date().toISOString();
   const q = new URLSearchParams({
     address: [direccion, ciudad, departamento, "Guatemala"].filter(Boolean).join(", "),
     components: "country:GT",
@@ -128,15 +189,15 @@ export async function geocodificar(direccion: string, ciudad: string, departamen
   });
   const res = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?${q}`);
   const json: any = await res.json().catch(() => ({}));
-  if (json.status === "ZERO_RESULTS") return { fecha, encontrada: false };
-  if (json.status !== "OK") return { fecha, encontrada: false, error: `${json.status ?? res.status} ${json.error_message ?? ""}`.trim() };
+  if (json.status === "ZERO_RESULTS") return { fecha, fuente: "google", encontrada: false };
+  if (json.status !== "OK") return { fecha, fuente: "google", encontrada: false, error: `${json.status ?? res.status} ${json.error_message ?? ""}`.trim() };
   const r = json.results[0];
   const comp = (tipo: string) => r.address_components.find((c: any) => c.types.includes(tipo))?.long_name as string | undefined;
   const municipio = comp("locality") ?? comp("administrative_area_level_2");
   const depto = comp("administrative_area_level_1");
-  const parecido = (a?: string, b?: string) => !!a && !!b && (normal(a).includes(normal(b)) || normal(b).includes(normal(a)));
   return {
     fecha,
+    fuente: "google",
     encontrada: true,
     precision: r.geometry.location_type,
     direccionGoogle: r.formatted_address,
@@ -215,13 +276,16 @@ export function evaluar(o: {
   else if (h.nivel === "regular") r.push({ nivel: "amarillo", texto: `Ya devolvió 1 pedido (${h.entregados} entregados).` });
   else if (h.nivel === "buena") r.push({ nivel: "verde", texto: `Cliente con ${h.entregados} pedidos entregados.` });
 
-  // Google Maps
+  // Mapa (Google u OpenStreetMap)
   const g = o.geo;
-  if (g?.encontrada) {
-    if (g.coincideDepartamento === false) r.push({ nivel: "rojo", texto: `Google la ubica en ${g.departamento}, no en ${o.departamento}.` });
-    else if (g.coincideMunicipio === false) r.push({ nivel: "amarillo", texto: `Google la ubica en ${g.municipio ?? "otro municipio"}, no en ${o.ciudad}.` });
-    else r.push({ nivel: g.precision === "APPROXIMATE" ? "amarillo" : "verde", texto: `Google la encuentra en ${g.municipio ?? o.ciudad}${g.precision === "APPROXIMATE" ? " (ubicación aproximada)" : ""}.` });
-  } else if (g && !g.error) r.push({ nivel: "amarillo", texto: "Google Maps no encuentra esta dirección." });
+  const mapa = g?.fuente === "google" ? "Google Maps" : "El mapa";
+  if (g && !g.error) {
+    if (g.coincideDepartamento === false) r.push({ nivel: "rojo", texto: `${mapa} ubica ${g.encontrada ? "la dirección" : o.ciudad} en ${g.departamento}, no en ${o.departamento}.` });
+    else if (g.coincideMunicipio === false) r.push({ nivel: "amarillo", texto: `${mapa} la ubica en ${g.municipio ?? "otro municipio"}, no en ${o.ciudad}.` });
+    else if (g.encontrada) r.push({ nivel: g.precision === "APPROXIMATE" ? "amarillo" : "verde", texto: `${mapa} la encuentra en ${g.municipio ?? o.ciudad}${g.precision === "APPROXIMATE" ? " (ubicación aproximada: revísala en Google Maps)" : ""}.` });
+    else if (g.municipio) r.push({ nivel: "amarillo", texto: `${mapa} no encuentra la dirección exacta, pero ${o.ciudad} sí está en ${g.departamento ?? o.departamento}. Revísala en Google Maps.` });
+    else r.push({ nivel: "amarillo", texto: `${mapa} no encuentra la dirección ni el municipio: revísala en Google Maps.` });
+  }
 
   const semaforo: Semaforo = r.some((x) => x.nivel === "rojo") ? "rojo" : r.some((x) => x.nivel === "amarillo") ? "amarillo" : "verde";
   return { semaforo, region, faltan, revisiones: r, cobertura, huella: h };

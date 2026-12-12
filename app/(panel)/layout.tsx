@@ -17,6 +17,7 @@ const MENU: { seccion: string; items: ItemMenu[] }[] = [
     items: [
       { href: "/productos", label: "Productos" },
       { href: "/costos", label: "Costos por producto" },
+      { href: "/direcciones", label: "Confirmación de direcciones" },
       { href: "/logistica", label: "Gestión logística" },
       { href: "/mapa", label: "Mapa logístico" },
     ],

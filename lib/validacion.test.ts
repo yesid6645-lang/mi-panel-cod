@@ -9,6 +9,8 @@ test("cobertura de Forza por municipio y departamento", () => {
   assert.equal(coberturaForza("Cobán", "Alta Verapaz").cubre, true);
   assert.equal(coberturaForza("coban", "alta verapaz").cubre, true);
   assert.equal(coberturaForza("Cobán", "Zacapa").otroDepartamento, "Alta Verapaz");
+  assert.equal(coberturaForza("Santa María Chiquimula", "Totonicapán").otroDepartamento, undefined);
+  assert.equal(coberturaForza("Guatemala zona 10", "Guatemala").cubre, true);
   assert.equal(regionDe("Sacatepéquez"), "alta");
   assert.equal(regionDe("Petén"), "media");
 });
