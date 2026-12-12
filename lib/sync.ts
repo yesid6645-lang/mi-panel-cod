@@ -119,7 +119,7 @@ async function registrarNovedades(tienda: Tienda, ahora: string) {
   const db = await leer(tienda.id, new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10));
   const { pedidos } = conVolty(db.pedidos, db.pedidosVolty ?? []);
   const primeraVez = !tienda.contadores;
-  const filas = novedades(pedidos, db.gestiones, tienda.pais);
+  const filas = novedades(pedidos, db.gestiones, tienda.pais, Date.now(), tienda.plazoNovedadHoras ?? 48);
   for (const f of filas) {
     if (!f.abierta) continue;
     const ficha = f.gestion?.novedad;
@@ -132,6 +132,6 @@ async function registrarNovedades(tienda: Tienda, ahora: string) {
       actualizado: ahora,
     });
   }
-  const abiertas = novedades(pedidos, (await leer(tienda.id, "9999-12-31")).gestiones, tienda.pais).filter((f) => f.abierta);
+  const abiertas = novedades(pedidos, (await leer(tienda.id, "9999-12-31")).gestiones, tienda.pais, Date.now(), tienda.plazoNovedadHoras ?? 48).filter((f) => f.abierta);
   tienda.contadores = { novedadesNuevas: abiertas.filter((f) => f.nueva).length, novedadesAbiertas: abiertas.length, actualizado: ahora };
 }

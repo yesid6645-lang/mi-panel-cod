@@ -22,7 +22,7 @@ const MENU: { seccion: string; items: ItemMenu[] }[] = [
       { href: "/mapa", label: "Mapa logístico" },
     ],
   },
-  { seccion: "Herramientas", items: [{ href: "/configuracion", label: "Tiendas y conexiones" }] },
+  { seccion: "Herramientas", items: [{ href: "/configuracion", label: "Tiendas y conexiones" }, { href: "/bloqueados", label: "Clientes bloqueados" }] },
 ];
 
 export default async function LayoutPanel({ children }: { children: React.ReactNode }) {

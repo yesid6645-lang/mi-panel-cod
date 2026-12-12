@@ -1,4 +1,4 @@
-import type { BaseDatos, ConexionMeta, Gestion, PautaDia, Pedido, PedidoShopify, PedidoVolty, Producto, Tienda } from "../types";
+import type { BaseDatos, Bloqueado, ConexionMeta, Gestion, PautaDia, Pedido, PedidoShopify, PedidoVolty, Producto, Tienda } from "../types";
 
 /**
  * Dónde se guardan los datos. En tu computador, un archivo JSON; publicado,
@@ -12,7 +12,8 @@ export interface Almacen {
    */
   leer(tiendaId?: string, desde?: string): Promise<BaseDatos>;
   /** Solo tiendas y conexión de Meta, para el menú. */
-  leerConfig(): Promise<Pick<BaseDatos, "tiendas" | "meta">>;
+  leerConfig(): Promise<Pick<BaseDatos, "tiendas" | "meta" | "bloqueados">>;
+  guardarBloqueados(lista: Bloqueado[]): Promise<void>;
   guardarTienda(t: Tienda): Promise<void>;
   eliminarTienda(id: string): Promise<void>;
   guardarProductos(ps: Producto[]): Promise<void>;

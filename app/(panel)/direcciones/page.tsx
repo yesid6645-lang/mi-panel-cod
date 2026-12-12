@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { leerTienda } from "@/lib/tiendas";
-import { leer } from "@/lib/db";
+import { leer, leerConfig } from "@/lib/db";
+import { NIVEL_RIESGO } from "@/lib/riesgo";
+import { BotonBloquear } from "@/components/BotonBloquear";
 import { pedidosPorValidar, type FilaDireccion } from "@/lib/direcciones";
 import { REGIONES, linkGoogleMaps, mensajePedirDatos, type Semaforo } from "@/lib/validacion";
 import { numeroWhatsapp, textoHoras } from "@/lib/paises";
@@ -45,7 +47,8 @@ export default async function Direcciones({ searchParams }: { searchParams: Prom
   const { db, tienda } = await leerTienda(hace90);
   const historial = (await leer(undefined, new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10))).pedidos;
   const pais = tienda?.pais ?? "GT";
-  const filas = pedidosPorValidar({ volty: db.pedidosVolty ?? [], shopify: db.pedidosShopify ?? [], historial, gestiones: db.gestiones ?? {}, pais });
+  const { bloqueados } = await leerConfig();
+  const filas = pedidosPorValidar({ volty: db.pedidosVolty ?? [], shopify: db.pedidosShopify ?? [], historial, gestiones: db.gestiones ?? {}, pais, bloqueados });
   const base = filas.filter((f) => !sp.q || [f.volty.cliente, f.volty.telefono, f.volty.referencia, f.ciudad, f.direccion].some((x) => x?.toLowerCase().includes(sp.q!.toLowerCase())));
   const pend = base.filter((f) => f.ficha.estado === "pendiente");
   const de: Record<string, FilaDireccion[]> = {
@@ -90,7 +93,7 @@ export default async function Direcciones({ searchParams }: { searchParams: Prom
           ["🔴 No despachar así", String(de.rojo.length), de.rojo.length ? "text-red-600" : "", dinero(de.rojo.reduce((a, f) => a + f.volty.total, 0)) + " en riesgo"],
           ["🟡 Revisar", String(de.amarillo.length), de.amarillo.length ? "text-amber-600" : "", ""],
           ["🟢 Listos", String(de.verde.length), "text-emerald-600", ""],
-          ["Huella mala", String(huellaMala.length), huellaMala.length ? "text-red-600" : "", "clientes que ya devolvieron"],
+          ["Riesgo alto", String(pend.filter((f) => f.riesgo.nivel === "alto").length), pend.some((f) => f.riesgo.nivel === "alto") ? "text-red-600" : "", `${huellaMala.length} con huella mala`],
           ["Sin Forza / sin dirección", `${noForza.length} / ${sinDireccion.length}`, noForza.length || sinDireccion.length ? "text-amber-600" : "", "otra transportadora · no está en Shopify"],
         ].map(([t, v, c, n]) => (
           <div key={t} className="tarjeta p-4">
@@ -145,9 +148,14 @@ function PanelDireccion({ f, pais, tiendaId, conDropiPanel }: { f: FilaDireccion
   return (
     <details className={`tarjeta group overflow-hidden ${e.semaforo === "rojo" && f.ficha.estado === "pendiente" ? "border-red-300" : ""}`}>
       <summary className="grid cursor-pointer list-none gap-2 p-4 md:grid-cols-[auto_1.2fr_1.6fr_auto_auto] md:items-center">
-        <span className={`flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${luz.caja}`}>
-          <span className={`h-2 w-2 rounded-full ${luz.punto}`} />
-          {f.ficha.estado === "pendiente" ? luz.nombre : DECISION[f.ficha.estado]}
+        <span className="flex flex-col gap-1">
+          <span className={`flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${luz.caja}`}>
+            <span className={`h-2 w-2 rounded-full ${luz.punto}`} />
+            {f.ficha.estado === "pendiente" ? luz.nombre : DECISION[f.ficha.estado]}
+          </span>
+          <span className={`w-fit rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${NIVEL_RIESGO[f.riesgo.nivel].color}`} title="Puntaje de riesgo de devolución">
+            Riesgo {f.riesgo.puntaje}/100
+          </span>
         </span>
         <div>
           <div className="font-medium">{f.volty.cliente || "Sin nombre"}</div>
@@ -169,6 +177,18 @@ function PanelDireccion({ f, pais, tiendaId, conDropiPanel }: { f: FilaDireccion
 
       <div className="grid gap-5 border-t border-gray-100 bg-gray-50/40 p-4 lg:grid-cols-[1.1fr_1fr]">
         <div className="space-y-3 text-sm">
+          <div className={`rounded-xl p-3 ${NIVEL_RIESGO[f.riesgo.nivel].color.replace(/text-\S+/, "")}`}>
+            <div className="flex items-center justify-between">
+              <span className="etiqueta">Puntaje de riesgo de devolución</span>
+              <span className="text-2xl font-bold">{f.riesgo.puntaje}<span className="text-sm font-normal text-gray-500">/100</span></span>
+            </div>
+            <div className="text-sm font-semibold">{NIVEL_RIESGO[f.riesgo.nivel].nombre}: {f.riesgo.accion}</div>
+            <ul className="mt-1 space-y-0.5 text-xs text-gray-700">
+              {f.riesgo.factores.map((x, i) => <li key={i}>+{x.puntos} · {x.texto}</li>)}
+              {!f.riesgo.factores.length && <li>Sin señales de riesgo.</li>}
+            </ul>
+          </div>
+
           <div className="rounded-xl bg-white p-3">
             <div className="etiqueta mb-1">Lo que revisó el CRM</div>
             <ul className="space-y-1">
@@ -282,6 +302,7 @@ function PanelDireccion({ f, pais, tiendaId, conDropiPanel }: { f: FilaDireccion
             <button className="rounded-lg bg-gray-900 px-4 py-2 text-white">Guardar y volver a revisar</button>
           </form>
 
+          <BotonBloquear telefono={f.volty.telefono} nombre={f.volty.cliente} bloqueado={f.bloqueado} />
           <HistorialGestion id={f.id} gestion={f.gestion} pais={pais} />
         </div>
       </div>

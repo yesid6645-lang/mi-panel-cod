@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
   const db = await leer(tiendaId, new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10));
   const tienda = db.tiendas.find((t) => t.id === tiendaId);
   const { pedidos } = conVolty(db.pedidos, db.pedidosVolty ?? []);
-  const filas = novedades(pedidos, db.gestiones, tienda?.pais ?? "EC").filter((f) => f.abierta);
+  const filas = novedades(pedidos, db.gestiones, tienda?.pais ?? "EC", Date.now(), tienda?.plazoNovedadHoras ?? 48).filter((f) => f.abierta);
   return NextResponse.json({
     tienda: tienda?.nombre,
     abiertas: filas.length,

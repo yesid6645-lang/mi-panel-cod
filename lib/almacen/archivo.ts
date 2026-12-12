@@ -47,8 +47,8 @@ export const archivo: Almacen = {
     };
   },
   async leerConfig() {
-    const { tiendas, meta } = await cargar();
-    return { tiendas, meta };
+    const { tiendas, meta, bloqueados } = await cargar();
+    return { tiendas, meta, bloqueados };
   },
   guardarTienda: (t) => cambiar((db) => void (db.tiendas = porId(db.tiendas, [t]))),
   eliminarTienda: (id) =>
@@ -71,6 +71,7 @@ export const archivo: Almacen = {
     }),
   leerGestion: async (id) => (await cargar()).gestiones?.[id],
   guardarGestion: (id, g) => cambiar((db) => void (db.gestiones = { ...db.gestiones, [id]: g })),
+  guardarBloqueados: (lista) => cambiar((db) => void (db.bloqueados = lista)),
   guardarMeta: (m) => cambiar((db) => void (db.meta = m)),
 };
 

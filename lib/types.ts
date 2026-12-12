@@ -272,11 +272,21 @@ export interface Tienda {
   shopify?: ConexionShopify;
   voltyToken?: string; // llave vc_live_… de VoltyChat → Configuración → API REST
   dropiMcp?: ConexionDropiMcp; // conector oficial de Dropi (huella de compradores)
+  plazoNovedadHoras?: number; // horas que da la transportadora para resolver una novedad antes de devolver
   voltyResumen?: ResumenVolty; // cifras del período, de la última actualización
   contadores?: { novedadesNuevas: number; novedadesAbiertas: number; actualizado: string }; // para el menú y las notificaciones
   tasaPauta?: number; // unidades de la moneda de la pauta por 1 de la tienda (p. ej. 3900 COP por USD)
   tasaUsd?: number; // unidades de la moneda de la tienda por 1 USD, para la vista general
   ultimaActualizacion?: { dropi?: string; meta?: string; shopify?: string; volty?: string };
+}
+
+/** Cliente que no se le vuelve a despachar sin revisar (vale para todas las tiendas). */
+export interface Bloqueado {
+  telefono: string; // últimos 8 dígitos
+  nombre?: string;
+  motivo: string;
+  por?: string;
+  fecha: string;
 }
 
 export interface BaseDatos {
@@ -288,6 +298,7 @@ export interface BaseDatos {
   pedidosVolty?: PedidoVolty[];
   gestiones?: Record<string, Gestion>; // por id de pedido
   meta?: ConexionMeta;
+  bloqueados?: Bloqueado[];
 }
 
 export interface Periodo {

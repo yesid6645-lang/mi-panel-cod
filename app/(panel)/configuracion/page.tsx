@@ -193,6 +193,10 @@ function CamposTienda({ tienda, meta }: { tienda?: Tienda; meta?: ConexionMeta }
         <span className="font-medium">Tasa a dólares <span className="font-normal text-gray-400">(para la vista general; vacío si vende en USD)</span></span>
         <input name="tasaUsd" type="number" step="any" defaultValue={tienda?.tasaUsd} placeholder="p. ej. 3900 si vende en COP" className={campo} />
       </label>
+      <label className="space-y-1 text-sm">
+        <span className="font-medium">Plazo para resolver una novedad (horas) <span className="font-normal text-gray-400">(lo que da la transportadora antes de devolver)</span></span>
+        <input name="plazoNovedadHoras" type="number" min="1" step="1" defaultValue={tienda?.plazoNovedadHoras ?? 48} className={campo} />
+      </label>
       <fieldset className="grid gap-3 rounded-xl border border-gray-100 p-3 text-sm md:col-span-2 md:grid-cols-2">
         <legend className="px-1 font-medium">Shopify <span className="font-normal text-gray-400">(opcional)</span></legend>
         <label className="space-y-1">

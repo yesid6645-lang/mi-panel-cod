@@ -8,7 +8,7 @@ import { PanelConfirmacion } from "@/components/PanelConfirmacion";
 import { pendientesConfirmar, ESTADOS_CONFIRMACION, MOTIVOS, type FilaConfirmar } from "@/lib/confirmaciones";
 import { resumen } from "@/lib/metrics";
 import { ventana } from "@/lib/periodo";
-import { novedades, TIPOS_NOVEDAD, type FilaNovedad } from "@/lib/novedades";
+import { novedades, queFunciona, TIPOS_NOVEDAD, type FilaNovedad, type FilaRecupero } from "@/lib/novedades";
 import { dinero } from "@/lib/formato";
 import { BotonActualizar } from "@/components/BotonActualizar";
 import { cambiarGestion } from "./acciones";
@@ -17,6 +17,8 @@ import { conVolty, NOMBRE_ESTADO } from "@/lib/volty";
 import { textoHoras, numeroWhatsapp } from "@/lib/paises";
 import type { PedidoVolty } from "@/lib/types";
 import type { PedidoShopify } from "@/lib/types";
+import { hoySeEntrega, mensajeEntrega, type FilaEntrega } from "@/lib/entregas";
+import { BotonAvisoEntrega } from "@/components/BotonAvisoEntrega";
 
 export const dynamic = "force-dynamic";
 
@@ -57,14 +59,14 @@ const url = (sp: Params, cambios: Partial<Params>) => {
 
 export default async function Logistica({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
-  const tab = ["ordenes", "shopify", "confirmar", "alertas"].includes(sp.tab ?? "") ? sp.tab! : "novedades";
+  const tab = ["ordenes", "shopify", "confirmar", "alertas", "entregas", "funciona"].includes(sp.tab ?? "") ? sp.tab! : "novedades";
   // Alertas y órdenes: los últimos 90 días alcanzan (lo más viejo ya terminó)
   const { db, tienda } = await leerTienda(new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10));
   const hoy = new Date().toISOString().slice(0, 10);
   // VoltyChat: cada pedido de Dropi con su pedido en VoltyChat; si allá está en novedad, cuenta como novedad aquí
   const { pedidos, novedadesSinDropi: voltySinDropi } = conVolty(db.pedidos, db.pedidosVolty ?? []);
   // Las novedades tienen su propia pestaña; en Alertas quedan agencia, estancados y sin despachar
-  const filasNovedad = novedades(pedidos, db.gestiones, tienda?.pais ?? "EC");
+  const filasNovedad = novedades(pedidos, db.gestiones, tienda?.pais ?? "EC", Date.now(), tienda?.plazoNovedadHoras ?? 48);
   const todas = alertas(pedidos, db.gestiones).filter((a) => a.tipo !== "novedad" && !(a.tipo === null && a.gestion.novedad));
   const porConfirmar = pendientesConfirmar(db.pedidosVolty ?? [], db.pedidos, db.gestiones ?? {}, tienda?.pais ?? "EC");
   // CPA promedio de los últimos 30 días: lo que cuesta cada pedido que no se confirma
@@ -75,6 +77,7 @@ export default async function Logistica({ searchParams }: { searchParams: Promis
     .filter((c) => !c.dropi)
     .map((c) => c.shopify)
     .sort((a, b) => b.creadoEn.localeCompare(a.creadoEn));
+  const entregas = hoySeEntrega(pedidos, db.gestiones ?? {}, hoy);
   const transportadoras = [...new Set(db.pedidos.map((p) => p.transportadora).filter(Boolean))].sort();
 
   return (
@@ -92,11 +95,13 @@ export default async function Logistica({ searchParams }: { searchParams: Promis
         />
       </header>
 
-      <nav className="flex gap-6 border-b border-gray-200 text-sm">
+      <nav className="flex gap-6 overflow-x-auto whitespace-nowrap border-b border-gray-200 text-sm">
         {[
           ["novedades", `Novedades (${filasNovedad.filter((f) => f.abierta).length}${filasNovedad.some((f) => f.nueva) ? ` · ${filasNovedad.filter((f) => f.nueva).length} nuevas` : ""})`],
           ["confirmar", `Por confirmar (${porConfirmar.filter((x) => x.etapa === "confirmar").length})`],
+          ["entregas", `🚚 Hoy se entrega (${entregas.filter((e) => e.tipo === "reparto").length})`],
           ["alertas", `Alertas (${todas.filter((a) => a.bandeja !== "finalizada").length})`],
+          ["funciona", "📊 Qué funciona"],
           ["ordenes", "Todas las órdenes"],
           ...(tienda?.shopify?.dominio ? [["shopify", `Shopify sin Dropi (${sinDropi.length})`]] : []),
         ].map(([k, l]) => (
@@ -113,6 +118,8 @@ export default async function Logistica({ searchParams }: { searchParams: Promis
       {tab === "confirmar" && (
         <CentroConfirmaciones filas={porConfirmar} pais={tienda?.pais ?? "EC"} sp={sp} conVoltyChat={!!tienda?.voltyToken} cpa={cpa} />
       )}
+      {tab === "entregas" && <HoySeEntrega filas={entregas} pais={tienda?.pais ?? "EC"} sp={sp} transportadoras={transportadoras} />}
+      {tab === "funciona" && <QueFunciona filas={filasNovedad} sp={sp} transportadoras={transportadoras} />}
       {tab === "ordenes" && <Ordenes pedidos={pedidos} sp={sp} transportadoras={transportadoras} />}
       {tab === "shopify" && <SinDropi pedidos={sinDropi} pais={tienda?.pais ?? "EC"} />}
     </div>
@@ -303,11 +310,149 @@ function SinDropi({ pedidos, pais }: { pedidos: PedidoShopify[]; pais: string })
   );
 }
 
+// ---- Hoy se entrega ---------------------------------------------------------
+
+function HoySeEntrega({ filas, pais, sp, transportadoras }: { filas: FilaEntrega[]; pais: string; sp: Params; transportadoras: string[] }) {
+  const base = filas.filter((f) => !sp.transp || f.pedido.transportadora === sp.transp).filter((f) => !sp.q || coincide(f.pedido, sp.q));
+  const bandeja = sp.bandeja === "oficina" ? "oficina" : "reparto";
+  const de = { reparto: base.filter((f) => f.tipo === "reparto"), oficina: base.filter((f) => f.tipo === "oficina") };
+  const lista = de[bandeja];
+  const sinAvisar = lista.filter((f) => !f.avisado);
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          ["En reparto hoy", String(de.reparto.length), ""],
+          ["Plata que sale a cobrar", dinero(de.reparto.reduce((a, f) => a + f.pedido.total, 0)), "text-emerald-600"],
+          ["Sin avisar", String(base.filter((f) => !f.avisado).length), base.some((f) => !f.avisado) ? "text-amber-600" : "text-emerald-600"],
+          ["En oficina (por retirar)", `${de.oficina.length} · ${dinero(de.oficina.reduce((a, f) => a + f.pedido.total, 0))}`, de.oficina.length ? "text-amber-600" : ""],
+        ].map(([t, v, c]) => (
+          <div key={t} className="tarjeta p-4">
+            <div className="text-xs text-gray-500">{t}</div>
+            <div className={`text-xl font-semibold ${c}`}>{v}</div>
+          </div>
+        ))}
+      </div>
+      <p className="text-sm text-gray-500">
+        Avísale a cada cliente que su pedido llega hoy y que tenga lista la plata: es la forma más barata de bajar devoluciones por “no estaba” o “no tenía el dinero”.
+        Al tocar el botón se abre WhatsApp con el mensaje y queda anotado en el historial del pedido.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {(["reparto", "oficina"] as const).map((k) => (
+          <Link key={k} href={url(sp, { tab: "entregas", bandeja: k })} className={`rounded-xl border px-4 py-2 text-sm ${bandeja === k ? "border-blue-600 bg-blue-600 text-white" : "border-gray-200 bg-white"}`}>
+            {k === "reparto" ? "🚚 Sale hoy con el mensajero" : "🏢 En oficina"} {de[k].length}
+          </Link>
+        ))}
+      </div>
+      <Filtros sp={{ ...sp, tab: "entregas", bandeja }} transportadoras={transportadoras} />
+      {sinAvisar.length > 0 && <div className="text-sm text-amber-700">Faltan {sinAvisar.length} por avisar en esta lista.</div>}
+      <div className="tarjeta divide-y divide-gray-100">
+        {lista.length === 0 && <div className="p-8 text-center text-sm text-gray-500">No hay pedidos en esta lista. Toca “Actualizar” para traer lo último de Dropi.</div>}
+        {lista.map((f) => {
+          const p = f.pedido;
+          const link = `https://wa.me/${numeroWhatsapp(p.telefono, pais)}?text=${encodeURIComponent(mensajeEntrega(f, dinero(p.total)))}`;
+          return (
+            <div key={p.id} className={`grid gap-3 p-4 md:grid-cols-[1.2fr_1fr_1.2fr_auto] md:items-center ${f.avisado ? "opacity-70" : ""}`}>
+              <div>
+                <div className="font-medium">{p.cliente || "Sin nombre"}</div>
+                <div className="text-sm text-blue-600">{p.telefono}</div>
+                <div className="text-xs text-gray-400">{p.ciudad}{p.provincia ? `, ${p.provincia}` : ""}</div>
+              </div>
+              <div>
+                <div className="font-medium">{dinero(p.total)}</div>
+                <div className="text-sm text-gray-500">{p.productoNombre}{p.unidades > 1 ? ` x${p.unidades}` : ""}</div>
+                <div className="text-xs text-gray-400">Guía {p.guia ?? "—"} · {p.transportadora}</div>
+              </div>
+              <div>
+                <div className="text-sm">{p.estado}</div>
+                <div className="text-xs text-gray-500">Hace {diasEnEstado(p)} días en este estado</div>
+              </div>
+              <BotonAvisoEntrega id={p.id} link={link} avisado={f.avisado} tipo={f.tipo} />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ---- Qué funciona para recuperar novedades --------------------------------
+
+function TablaRecupero({ titulo, filas }: { titulo: string; filas: FilaRecupero[] }) {
+  const mejor = Math.max(...filas.filter((f) => f.total >= 3).map((f) => f.tasa ?? 0), 0);
+  return (
+    <section className="tarjeta overflow-hidden">
+      <h2 className="border-b border-gray-100 px-4 py-3 font-semibold">{titulo}</h2>
+      {filas.length === 0 ? (
+        <div className="p-4 text-sm text-gray-500">Aún no hay datos.</div>
+      ) : (
+        <table className="w-full text-sm">
+          <thead className="bg-gray-50 text-left text-xs text-gray-500">
+            <tr><th className="px-4 py-2"></th><th className="px-2 py-2 text-right">Terminadas</th><th className="px-2 py-2 text-right">Entregadas</th><th className="px-2 py-2 text-right">Devueltas</th><th className="px-2 py-2 text-right">% recuperado</th><th className="px-4 py-2 text-right">Plata salvada</th></tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {filas.map((f) => (
+              <tr key={f.clave}>
+                <td className="px-4 py-2">{f.nombre}{f.total >= 3 && f.tasa === mejor && mejor > 0 ? " 🏆" : ""}</td>
+                <td className="px-2 py-2 text-right">{f.total}</td>
+                <td className="px-2 py-2 text-right text-emerald-600">{f.entregadas}</td>
+                <td className="px-2 py-2 text-right text-red-500">{f.devueltas}</td>
+                <td className={`px-2 py-2 text-right font-semibold ${f.tasa == null ? "" : f.tasa >= 60 ? "text-emerald-600" : f.tasa >= 40 ? "text-amber-600" : "text-red-600"}`}>{f.tasa == null ? "—" : `${f.tasa.toFixed(0)}%`}</td>
+                <td className="px-4 py-2 text-right">{dinero(f.plataRecuperada)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+function QueFunciona({ filas, sp, transportadoras }: { filas: FilaNovedad[]; sp: Params; transportadoras: string[] }) {
+  const base = filas.filter((f) => !sp.transp || f.pedido.transportadora === sp.transp).filter((f) => !sp.q || coincide(f.pedido, sp.q));
+  const q = queFunciona(base);
+  return (
+    <div className="space-y-5">
+      <p className="text-sm text-gray-500">
+        De las novedades que ya terminaron (se entregaron o se devolvieron), cuántas se lograron salvar según el tipo, la solución, quién la llevó y qué tan rápido se atendió.
+        Así sabes qué hacer primero. 🏆 marca lo que mejor funciona (con 3 o más casos).
+      </p>
+      <Filtros sp={{ ...sp, tab: "funciona" }} transportadoras={transportadoras} />
+      <div className="grid gap-3 sm:grid-cols-4">
+        {[
+          ["Novedades terminadas", String(q.terminadas), ""],
+          ["Recuperadas (entregadas)", String(q.general?.entregadas ?? 0), "text-emerald-600"],
+          ["% de recuperación", q.general?.tasa == null ? "—" : `${q.general.tasa.toFixed(0)}%`, ""],
+          ["Plata salvada", dinero(q.general?.plataRecuperada ?? 0), "text-emerald-600"],
+        ].map(([t, v, c]) => (
+          <div key={t} className="tarjeta p-4">
+            <div className="text-xs text-gray-500">{t}</div>
+            <div className={`text-xl font-semibold ${c}`}>{v}</div>
+          </div>
+        ))}
+      </div>
+      {q.terminadas === 0 && (
+        <div className="tarjeta p-6 text-sm text-gray-500">Todavía no hay novedades terminadas desde que el CRM empezó a registrarlas. Ve llenando la ficha (tipo, solución, responsable) y aquí se verá qué funciona.</div>
+      )}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <TablaRecupero titulo="¿Gestionarla sirve?" filas={q.gestionadas} />
+        <TablaRecupero titulo="Qué tan rápido se atendió" filas={q.rapidez} />
+        <TablaRecupero titulo="Por solución aplicada" filas={q.solucion} />
+        <TablaRecupero titulo="Por tipo de novedad" filas={q.tipo} />
+        <TablaRecupero titulo="Por responsable" filas={q.responsable} />
+        <TablaRecupero titulo="Por transportadora" filas={q.transportadora} />
+      </div>
+    </div>
+  );
+}
+
 // ---- Centro de novedades ---------------------------------------------------
 
 const BANDEJAS_NOVEDAD = [
   ["abiertas", "Abiertas"],
   ["nuevas", "Nuevas sin atender"],
+  ["porVencer", "⏳ Plazo por vencer"],
+  ["plazoVencido", "⛔ Plazo vencido"],
   ["vencidas", "Próxima acción vencida"],
   ["cerradas", "Cerradas"],
 ] as const;
@@ -321,6 +466,8 @@ function CentroNovedades({ filas, sinDropi, pais, sp, transportadoras }: { filas
   const de: Record<string, FilaNovedad[]> = {
     abiertas,
     nuevas: abiertas.filter((f) => f.nueva),
+    porVencer: abiertas.filter((f) => f.porVencer).sort((a, b) => (a.horasRestantes ?? 0) - (b.horasRestantes ?? 0)),
+    plazoVencido: abiertas.filter((f) => f.plazoVencido),
     vencidas: abiertas.filter((f) => f.vencida),
     cerradas,
   };
@@ -342,10 +489,11 @@ function CentroNovedades({ filas, sinDropi, pais, sp, transportadoras }: { filas
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-7">
         {[
           ["Abiertas", String(abiertas.length), ""],
           ["Nuevas sin atender", String(de.nuevas.length), de.nuevas.length ? "text-red-600" : "text-emerald-600"],
+          ["⏳ Plazo por vencer (<12 h)", `${de.porVencer.length} · ⛔ ${de.plazoVencido.length} vencidas`, de.porVencer.length || de.plazoVencido.length ? "text-red-600" : "text-emerald-600"],
           ["Próxima acción vencida", String(de.vencidas.length), de.vencidas.length ? "text-amber-600" : ""],
           ["En manos del cliente / transportadora", `${abiertas.filter((f) => f.ficha.estado === "esperando_cliente").length} / ${abiertas.filter((f) => f.ficha.estado === "esperando_transportadora").length}`, ""],
           ["Plata en novedad", dinero(abiertas.reduce((a, f) => a + f.pedido.total, 0)), ""],

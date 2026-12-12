@@ -23,7 +23,7 @@ export function PanelNovedad({ f, pais, responsables }: { f: FilaNovedad; pais: 
   const tel = numeroWhatsapp(p.telefono, pais);
   const campo = "w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm";
   return (
-    <details className={`tarjeta group overflow-hidden ${f.nueva ? "border-red-300" : f.vencida ? "border-amber-300" : ""}`}>
+    <details className={`tarjeta group overflow-hidden ${f.nueva || f.plazoVencido ? "border-red-300" : f.vencida || f.porVencer ? "border-amber-300" : ""}`}>
       <summary className="grid cursor-pointer list-none gap-2 p-4 md:grid-cols-[auto_1.3fr_1.2fr_1fr_auto] md:items-center">
         <span className={`w-fit rounded-full px-2.5 py-1 text-xs font-semibold ${est.color}`}>{f.nueva ? "🔴 " : ""}{est.nombre}</span>
         <div>
@@ -36,6 +36,11 @@ export function PanelNovedad({ f, pais, responsables }: { f: FilaNovedad; pais: 
         </div>
         <div className="text-xs text-gray-500">
           <div>Hace <b className="text-gray-800">{textoHoras(f.horasDesdeDetectada)}</b></div>
+          {f.horasRestantes != null && (
+            <div className={f.plazoVencido ? "font-semibold text-red-600" : f.porVencer ? "font-semibold text-amber-600" : ""}>
+              {f.plazoVencido ? `⛔ Plazo vencido hace ${textoHoras(-f.horasRestantes)}` : `⏳ Quedan ${textoHoras(f.horasRestantes)} de plazo`}
+            </div>
+          )}
           {f.ficha.proximaAccion && (
             <div className={f.vencida ? "font-semibold text-red-600" : ""}>
               {f.vencida ? "⏰ Vencida: " : "Próxima: "}{aLocal(f.ficha.proximaAccion, pais).replace("T", " ")}

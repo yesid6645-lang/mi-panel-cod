@@ -14,6 +14,11 @@ import { explicar } from "@/lib/explicaciones";
 import { SelectorMes } from "@/components/SelectorMes";
 import { BotonActualizar } from "@/components/BotonActualizar";
 import { FacturacionDiaria } from "@/components/Graficas";
+import { novedades } from "@/lib/novedades";
+import { hoySeEntrega } from "@/lib/entregas";
+import { pendientesConfirmar } from "@/lib/confirmaciones";
+import { pedidosPorValidar } from "@/lib/direcciones";
+import { leerConfig } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +30,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const serie = serieDiaria(db.pedidos, db.pauta, periodo);
   const e = estadoActual(db.pedidos, periodo);
   const vc = conVolty(db.pedidos, db.pedidosVolty ?? []);
+  const dia = tienda ? await resumenDelDia(db, tienda, vc.pedidos) : null;
   const pendientes = alertas(vc.pedidos, db.gestiones).filter((a) => a.bandeja !== "finalizada").length + vc.novedadesSinDropi.length;
 
   const productos = db.productos.map((p) => {
@@ -62,6 +68,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <a href="/configuracion?nueva=1" className="inline-block rounded-xl bg-blue-600 px-4 py-2 font-medium text-white">Crear mi primera tienda</a>
         </div>
       )}
+
+      {dia && <ResumenDia d={dia} />}
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi ayuda={explicar("facturacion", r)} titulo="Facturación" valor={dinero(r.ingresos)} actual={r.ingresos} anterior={previo.ingresos} nota="lo que suman los pedidos del mes" />
@@ -241,6 +249,61 @@ function EmbudoVolty({ r, enDropi, enDropiValor, periodo }: { r: ResumenVolty; e
             <div className="text-lg font-semibold tabular-nums">{v}</div>
             <div className="text-[11px] text-gray-400">{s}</div>
           </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// ---- Resumen del día: lo que hay que hacer hoy, en un vistazo -------------
+
+type Db = Awaited<ReturnType<typeof leerTienda>>["db"];
+type TiendaT = NonNullable<Awaited<ReturnType<typeof leerTienda>>["tienda"]>;
+
+async function resumenDelDia(db: Db, tienda: TiendaT, pedidos: Db["pedidos"]) {
+  const pais = tienda.pais;
+  const nov = novedades(pedidos, db.gestiones ?? {}, pais, Date.now(), tienda.plazoNovedadHoras ?? 48).filter((f) => f.abierta);
+  const entregas = hoySeEntrega(pedidos, db.gestiones ?? {});
+  const conf = pendientesConfirmar(db.pedidosVolty ?? [], db.pedidos, db.gestiones ?? {}, pais).filter((f) => f.etapa === "confirmar");
+  const { bloqueados } = await leerConfig();
+  const dir = pedidosPorValidar({ volty: db.pedidosVolty ?? [], shopify: db.pedidosShopify ?? [], historial: db.pedidos, gestiones: db.gestiones ?? {}, pais, bloqueados }).filter((f) => f.ficha.estado === "pendiente");
+  return {
+    novNuevas: nov.filter((f) => f.nueva).length,
+    novPorVencer: nov.filter((f) => f.porVencer).length,
+    novVencidas: nov.filter((f) => f.plazoVencido || f.vencida).length,
+    novPlata: nov.reduce((a, f) => a + f.pedido.total, 0),
+    reparto: entregas.filter((f) => f.tipo === "reparto"),
+    oficina: entregas.filter((f) => f.tipo === "oficina"),
+    sinAvisar: entregas.filter((f) => !f.avisado).length,
+    confViejos: conf.filter((f) => (f.horas ?? 0) >= 24),
+    confTotal: conf.length,
+    dirPendientes: dir.length,
+    dirRojos: dir.filter((f) => f.evaluacion.semaforo === "rojo" || f.riesgo.nivel === "alto").length,
+  };
+}
+
+function ResumenDia({ d }: { d: Awaited<ReturnType<typeof resumenDelDia>> }) {
+  const plata = (xs: { pedido?: { total: number }; total?: number }[]) => xs.reduce((a, x) => a + (x.pedido?.total ?? x.total ?? 0), 0);
+  const items: { icono: string; titulo: string; valor: string; detalle: string; href: string; urgente: boolean }[] = [
+    { icono: "🔴", titulo: "Novedades nuevas", valor: String(d.novNuevas), detalle: `${d.novPorVencer} por vencer · ${d.novVencidas} vencidas · ${dinero(d.novPlata)} en juego`, href: "/logistica?tab=novedades&bandeja=nuevas", urgente: d.novNuevas > 0 || d.novPorVencer > 0 || d.novVencidas > 0 },
+    { icono: "🚚", titulo: "Hoy se entrega", valor: String(d.reparto.length), detalle: `${dinero(plata(d.reparto))} a cobrar · ${d.sinAvisar} sin avisar`, href: "/logistica?tab=entregas", urgente: d.sinAvisar > 0 },
+    { icono: "🏢", titulo: "En oficina", valor: String(d.oficina.length), detalle: `${dinero(plata(d.oficina))} esperando que el cliente retire`, href: "/logistica?tab=entregas&bandeja=oficina", urgente: d.oficina.length > 0 },
+    { icono: "⏳", titulo: "Por confirmar +24 h", valor: String(d.confViejos.length), detalle: `${d.confTotal} por confirmar en total · ${dinero(plata(d.confViejos))}`, href: "/logistica?tab=confirmar", urgente: d.confViejos.length > 0 },
+    { icono: "📍", titulo: "Direcciones por validar", valor: String(d.dirPendientes), detalle: `${d.dirRojos} en rojo o riesgo alto`, href: "/direcciones", urgente: d.dirRojos > 0 },
+  ];
+  return (
+    <section className="tarjeta space-y-4 border-blue-100 p-5">
+      <div>
+        <div className="etiqueta">☀️ Resumen del día</div>
+        <h2 className="font-semibold">Lo que hay que hacer hoy</h2>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        {items.map((i) => (
+          <Link key={i.titulo} href={i.href} className={`rounded-xl border p-3 hover:shadow-sm ${i.urgente ? "border-amber-200 bg-amber-50/60" : "border-gray-100 bg-white"}`}>
+            <div className="text-xs text-gray-500">{i.icono} {i.titulo}</div>
+            <div className={`text-2xl font-semibold ${i.urgente ? "text-amber-700" : "text-emerald-600"}`}>{i.valor}</div>
+            <div className="text-xs text-gray-500">{i.detalle}</div>
+          </Link>
         ))}
       </div>
     </section>

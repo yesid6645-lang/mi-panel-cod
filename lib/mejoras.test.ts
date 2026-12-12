@@ -1,0 +1,66 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { novedades, queFunciona } from "./novedades";
+import { hoySeEntrega } from "./entregas";
+import { puntajeRiesgo, estaBloqueado } from "./riesgo";
+import { agruparEstado } from "./estados";
+import type { Gestion, Pedido } from "./types";
+
+const ped = (id: string, estado: string, extra: Partial<Pedido> = {}) =>
+  ({ id, estado, grupo: agruparEstado(estado), total: 100, cliente: "Ana Pérez", telefono: "50212345678", productoNombre: "Crema", transportadora: "FORZA", ciudad: "Mixco", creadoEn: "2026-12-01T10:00:00", ...extra }) as Pedido;
+
+test("plazo de la novedad: por vencer y vencido", () => {
+  const ahora = Date.parse("2026-12-10T12:00:00Z");
+  const g = (detectada: string): Gestion => ({ estado: "nuevo", actualizado: detectada, novedad: { detectada, estado: "en_gestion" } });
+  // Hora local GT = UTC-6; detectada hace 40 h y hace 50 h
+  const filas = novedades(
+    [ped("a", "NOVEDAD"), ped("b", "NOVEDAD")],
+    { a: g("2026-12-08T14:00:00"), b: g("2026-12-08T04:00:00") },
+    "GT", ahora, 48,
+  );
+  const a = filas.find((f) => f.pedido.id === "a")!;
+  const b = filas.find((f) => f.pedido.id === "b")!;
+  assert.equal(a.horasRestantes, 8);
+  assert.ok(a.porVencer && !a.plazoVencido);
+  assert.ok(b.plazoVencido && !b.porVencer);
+});
+
+test("hoy se entrega: reparto y oficina, sin novedades ni terminados", () => {
+  const filas = hoySeEntrega([
+    ped("1", "EN REPARTO"),
+    ped("2", "EN OFICINA"),
+    ped("3", "EN REPARTO", { novedad: "Cliente ausente" }),
+    ped("4", "ENTREGADO"),
+    ped("5", "EN TRANSITO"),
+  ], {
+    "1": { estado: "en_contacto", actualizado: "", historial: [{ fecha: "2026-12-12T15:00:00Z", tipo: "whatsapp", texto: "Aviso de entrega (sale hoy con el mensajero)" }] },
+  }, "2026-12-12");
+  assert.deepEqual(filas.map((f) => [f.pedido.id, f.tipo, f.avisado]), [["2", "oficina", false], ["1", "reparto", true]]);
+});
+
+test("qué funciona: tasa de recuperación por solución", () => {
+  const ficha = (solucion: "reprogramar" | "descuento") => ({ estado: "en_gestion" as const, actualizado: "", novedad: { detectada: "2026-12-01T10:00:00", estado: "solucionada" as const, solucion } });
+  const filas = novedades(
+    [ped("x", "ENTREGADO"), ped("y", "DEVOLUCION"), ped("z", "ENTREGADO")],
+    { x: ficha("reprogramar"), y: ficha("reprogramar"), z: ficha("descuento") },
+    "GT",
+  );
+  const q = queFunciona(filas);
+  assert.equal(q.terminadas, 3);
+  const rep = q.solucion.find((s) => s.clave === "reprogramar")!;
+  assert.equal(rep.tasa, 50);
+  assert.equal(q.solucion.find((s) => s.clave === "descuento")!.tasa, 100);
+  assert.equal(q.general.plataRecuperada, 200);
+});
+
+test("riesgo: bloqueado es alto y huella Dropi suma", () => {
+  const evaluacion = { semaforo: "verde", region: "alta", faltan: [], revisiones: [], cobertura: { cubre: true, otroDepartamento: false }, huella: { pedidos: 2, entregados: 2, devueltos: 0 } } as never;
+  const base = { evaluacion, ciudad: "Mixco", zonas: new Map(), total: 100, ticketPromedio: 100, transportadora: "FORZA" };
+  assert.equal(puntajeRiesgo(base).nivel, "bajo");
+  const b = estaBloqueado("+502 1234-5678", [{ telefono: "12345678", motivo: "rechazó 2 veces", fecha: "" }]);
+  assert.ok(b);
+  assert.equal(puntajeRiesgo({ ...base, bloqueado: b }).nivel, "alto");
+  const conHuella = puntajeRiesgo({ ...base, huellaDropi: { fecha: "", encontrada: true, entrega: 25, devolucion: 75 } });
+  assert.equal(conHuella.puntaje, 38);
+  assert.equal(conHuella.nivel, "medio");
+});

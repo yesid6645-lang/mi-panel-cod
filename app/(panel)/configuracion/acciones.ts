@@ -30,6 +30,7 @@ export async function guardarTienda(form: FormData) {
   const token = String(form.get("dropiToken") ?? "").trim();
   const tasa = Number(form.get("tasaPauta"));
   const tasaUsd = Number(form.get("tasaUsd"));
+  const plazo = Number(form.get("plazoNovedadHoras"));
   const texto = (k: string) => String(form.get(k) ?? "").trim();
   const datos = {
     nombre,
@@ -39,6 +40,7 @@ export async function guardarTienda(form: FormData) {
     cuentasMeta: form.getAll("cuentasMeta").map(String),
     tasaPauta: tasa > 0 ? tasa : undefined,
     tasaUsd: tasaUsd > 0 ? tasaUsd : undefined,
+    plazoNovedadHoras: plazo > 0 ? plazo : undefined,
   };
   // Shopify: los secretos solo se reemplazan si escribes uno nuevo
   const dominio = texto("shopifyDominio").replace(/^https?:\/\//, "").replace(/\/.*$/, "");

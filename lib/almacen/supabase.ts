@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { supabaseUrl } from "../supabaseUrl";
-import type { ConexionMeta, Gestion, PautaDia, Pedido, PedidoShopify, PedidoVolty, Producto, Tienda } from "../types";
+import type { Bloqueado, ConexionMeta, Gestion, PautaDia, Pedido, PedidoShopify, PedidoVolty, Producto, Tienda } from "../types";
 import type { Almacen } from "./tipo";
 
 // Supabase (Postgres). Cada tabla guarda el objeto completo en `datos` (jsonb)
@@ -42,10 +42,11 @@ async function enLotes<T>(filas: T[], f: (lote: T[]) => PromiseLike<{ error: { m
   }
 }
 
-async function leerMeta() {
-  const filas = revisar(await db().from("ajustes").select("datos").eq("clave", "meta")) as { datos: ConexionMeta }[];
+async function leerAjuste<T>(clave: string): Promise<T | undefined> {
+  const filas = revisar(await db().from("ajustes").select("datos").eq("clave", clave)) as { datos: T }[];
   return filas[0]?.datos;
 }
+const leerMeta = () => leerAjuste<ConexionMeta>("meta");
 
 export const supabase: Almacen = {
   async leer(tiendaId, desde) {
@@ -64,8 +65,8 @@ export const supabase: Almacen = {
     return { tiendas, productos, pedidos, pauta, pedidosShopify, pedidosVolty, gestiones: Object.fromEntries(gestiones.map((g) => [g.pedido_id, g.datos])), meta };
   },
   async leerConfig() {
-    const [tiendas, meta] = await Promise.all([todas<Tienda>("tiendas"), leerMeta()]);
-    return { tiendas, meta };
+    const [tiendas, meta, bloqueados] = await Promise.all([todas<Tienda>("tiendas"), leerMeta(), leerAjuste<Bloqueado[]>("bloqueados")]);
+    return { tiendas, meta, bloqueados: bloqueados ?? [] };
   },
   async guardarTienda(t) {
     revisar(await db().from("tiendas").upsert({ id: t.id, datos: t }));
@@ -95,6 +96,9 @@ export const supabase: Almacen = {
   },
   async guardarGestion(id, g) {
     revisar(await db().from("gestiones").upsert({ pedido_id: id, datos: g }));
+  },
+  async guardarBloqueados(lista) {
+    revisar(await db().from("ajustes").upsert({ clave: "bloqueados", datos: lista }));
   },
   async guardarMeta(m) {
     if (m) revisar(await db().from("ajustes").upsert({ clave: "meta", datos: m }));

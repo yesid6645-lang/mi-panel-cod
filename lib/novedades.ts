@@ -88,13 +88,17 @@ export interface FilaNovedad {
   nueva: boolean; // nadie la ha atendido
   horasDesdeDetectada: number | null;
   vencida: boolean; // pasó la hora de la próxima acción
+  /** Horas que quedan del plazo de la transportadora (negativo = ya se pasó). */
+  horasRestantes: number | null;
+  porVencer: boolean; // abierta y le quedan menos de 12 h del plazo
+  plazoVencido: boolean; // abierta y ya se pasó el plazo
 }
 
 /**
  * Las novedades de la tienda: las que siguen abiertas y las que ya se
  * gestionaron (para el historial), con su ficha.
  */
-export function novedades(pedidos: Pedido[], gestiones: Record<string, Gestion> = {}, pais = "EC", ahora = Date.now()): FilaNovedad[] {
+export function novedades(pedidos: Pedido[], gestiones: Record<string, Gestion> = {}, pais = "EC", ahora = Date.now(), plazoHoras = 48): FilaNovedad[] {
   const filas: FilaNovedad[] = [];
   for (const p of pedidos) {
     const g = gestiones[p.id];
@@ -103,18 +107,23 @@ export function novedades(pedidos: Pedido[], gestiones: Record<string, Gestion> 
     const ficha: FichaNovedad = g?.novedad ?? { detectada: p.estadoDesde ?? p.ultimoMovimiento ?? p.creadoEn, estado: "nueva" };
     const tipo = ficha.tipo ?? sugerirTipo(p);
     const atendida = !!g?.historial?.length || ficha.estado !== "nueva";
+    const horas = horasDesde(ficha.detectada, pais, ahora);
+    const restantes = horas == null ? null : Math.round((plazoHoras - horas) * 10) / 10;
     filas.push({
       pedido: p,
       gestion: g,
       ficha: { ...ficha, tipo, estado: !abierta && ficha.estado === "nueva" ? "solucionada" : ficha.estado },
       abierta,
       nueva: abierta && !atendida,
-      horasDesdeDetectada: horasDesde(ficha.detectada, pais, ahora),
+      horasDesdeDetectada: horas,
       vencida: abierta && !!ficha.proximaAccion && Date.parse(ficha.proximaAccion) < ahora,
+      horasRestantes: abierta ? restantes : null,
+      porVencer: abierta && restantes != null && restantes >= 0 && restantes < 12,
+      plazoVencido: abierta && restantes != null && restantes < 0,
     });
   }
   // Primero las nuevas, luego las vencidas, luego las más viejas
-  return filas.sort((a, b) => Number(b.nueva) - Number(a.nueva) || Number(b.vencida) - Number(a.vencida) || (b.horasDesdeDetectada ?? 0) - (a.horasDesdeDetectada ?? 0));
+  return filas.sort((a, b) => Number(b.nueva) - Number(a.nueva) || Number(b.porVencer) - Number(a.porVencer) || Number(b.vencida) - Number(a.vencida) || (b.horasDesdeDetectada ?? 0) - (a.horasDesdeDetectada ?? 0));
 }
 
 /** Mensaje de WhatsApp según el tipo de novedad. */
@@ -125,4 +134,61 @@ export function mensajeNovedad(tipo: TipoNovedad, p: Pedido, total: string) {
     .replace("{total}", total)
     .replace("{transportadora}", p.transportadora)
     .replace("{ciudad}", p.ciudad);
+}
+
+export interface FilaRecupero {
+  clave: string;
+  nombre: string;
+  total: number; // novedades que ya terminaron (entregadas o devueltas)
+  entregadas: number;
+  devueltas: number;
+  tasa: number | null; // % recuperado
+  plataRecuperada: number;
+}
+
+/**
+ * Qué funciona para recuperar novedades: de las que ya terminaron, cuántas se
+ * entregaron, agrupadas por tipo, solución, responsable, transportadora y
+ * por lo rápido que se atendieron.
+ */
+export function queFunciona(filas: FilaNovedad[]) {
+  const terminadas = filas.filter((f) => f.pedido.grupo === "entregado" || f.pedido.grupo === "devolucion");
+  const agrupar = (clave: (f: FilaNovedad) => string, nombre: (k: string) => string = (k) => k): FilaRecupero[] => {
+    const m = new Map<string, FilaNovedad[]>();
+    for (const f of terminadas) {
+      const k = clave(f);
+      m.set(k, [...(m.get(k) ?? []), f]);
+    }
+    return [...m.entries()]
+      .map(([k, fs]) => {
+        const ok = fs.filter((f) => f.pedido.grupo === "entregado");
+        return {
+          clave: k,
+          nombre: nombre(k),
+          total: fs.length,
+          entregadas: ok.length,
+          devueltas: fs.length - ok.length,
+          tasa: fs.length ? (ok.length / fs.length) * 100 : null,
+          plataRecuperada: ok.reduce((a, f) => a + f.pedido.total, 0),
+        };
+      })
+      .sort((a, b) => b.total - a.total);
+  };
+  const primera = (f: FilaNovedad) => {
+    const h = f.gestion?.historial?.[0]?.fecha;
+    if (!h) return "sin";
+    const horas = (Date.parse(h) - Date.parse(f.ficha.detectada)) / 3600e3;
+    return horas < 2 ? "a" : horas < 12 ? "b" : horas < 24 ? "c" : "d";
+  };
+  const RAPIDEZ: Record<string, string> = { a: "Menos de 2 h", b: "De 2 a 12 h", c: "De 12 a 24 h", d: "Más de 24 h", sin: "Nunca se gestionó" };
+  return {
+    terminadas: terminadas.length,
+    general: agrupar(() => "todas")[0],
+    gestionadas: agrupar((f) => (f.gestion?.historial?.length ? "si" : "no"), (k) => (k === "si" ? "Con gestión (llamada, WhatsApp…)" : "Sin ninguna gestión")),
+    rapidez: agrupar(primera, (k) => RAPIDEZ[k]).sort((a, b) => a.clave.localeCompare(b.clave)),
+    tipo: agrupar((f) => f.ficha.tipo ?? "otro", (k) => TIPOS_NOVEDAD[k as TipoNovedad]?.nombre ?? k),
+    solucion: agrupar((f) => f.ficha.solucion ?? "", (k) => (k ? SOLUCIONES[k as SolucionNovedad] ?? k : "Sin solución registrada")),
+    responsable: agrupar((f) => f.ficha.responsable ?? "", (k) => k || "Sin responsable"),
+    transportadora: agrupar((f) => f.pedido.transportadora || "—"),
+  };
 }
