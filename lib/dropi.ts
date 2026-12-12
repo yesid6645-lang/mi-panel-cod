@@ -1,4 +1,4 @@
-import type { Pedido, Tienda } from "./types";
+import type { MovimientoGuia, Pedido, Tienda } from "./types";
 import { agruparEstado } from "./estados";
 
 // Cliente de la API de integraciones de Dropi, autenticado con el token de
@@ -33,6 +33,20 @@ export async function traerPedidos(tienda: Tienda, desde: string, hasta: string)
     if (lote.length < tam) break;
   }
   return pedidos;
+}
+
+/** Historial de la guía: Dropi lo manda en servientrega_movements (también para Forza y otras). */
+export function movimientosGuia(o: Record<string, any>): MovimientoGuia[] | undefined {
+  const lista = Object.entries(o).find(([k, v]) => /movement|movimiento/i.test(k) && Array.isArray(v))?.[1] as any[] | undefined;
+  if (!lista?.length) return undefined;
+  return lista
+    .map((m) => ({
+      fecha: String(m.created_at ?? m.fecha ?? m.date ?? ""),
+      texto: String(m.nom_mov ?? m.name ?? m.nombre ?? m.status ?? m.description ?? "").trim(),
+      foto: typeof m.image_evidence === "string" && /^https:\/\//.test(m.image_evidence) ? m.image_evidence : undefined,
+    }))
+    .filter((m) => m.texto)
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
 }
 
 const num = (x: unknown) => (x == null || x === "" ? 0 : Number(x));
@@ -81,6 +95,7 @@ export function mapearPedido(o: Record<string, any>, tiendaId: string): Pedido {
     provincia: o.state ? String(o.state) : undefined,
     novedad: textoNovedad(o),
     novedadResuelta: !!(o.issue_solved_by_operator || o.issue_solved_by_parent_order),
+    movimientos: movimientosGuia(o),
     origen: o.shop?.type ? String(o.shop.type) : undefined,
     origenId: o.shop_order_id ? String(o.shop_order_id) : undefined,
     cliente: [o.name, o.surname].filter(Boolean).join(" "),

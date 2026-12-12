@@ -9,6 +9,13 @@ export type GrupoEstado =
   | "devolucion"
   | "cancelado";
 
+/** Un movimiento de la guía: estado o novedad que reportó la transportadora, con su foto si la hay. */
+export interface MovimientoGuia {
+  fecha: string; // hora local de la tienda, como la manda Dropi
+  texto: string;
+  foto?: string; // URL de la foto de evidencia del mensajero
+}
+
 export interface Pedido {
   id: string; // `${tiendaId}-${id de Dropi}`: los ids de Dropi se repiten entre países
   tiendaId: string;
@@ -33,6 +40,7 @@ export interface Pedido {
   direccion?: string; // dirección de entrega que tiene Dropi
   novedad?: string; // texto de la novedad que reporta la transportadora, si hay
   novedadResuelta?: boolean; // Dropi o la transportadora la marcó como solucionada
+  movimientos?: MovimientoGuia[]; // historial de la guía (lo que reporta la transportadora, vía Dropi)
   volty?: { numero: number; estado: string; referencia?: string }; // su pedido en VoltyChat, si se cruzó
   origen?: string; // de dónde llegó a Dropi (SHOPIFY, LUCIDBOT…)
   origenId?: string; // id del pedido en esa tienda (para cruzar con Shopify)

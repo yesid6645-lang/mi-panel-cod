@@ -19,6 +19,7 @@ import type { PedidoVolty } from "@/lib/types";
 import type { PedidoShopify } from "@/lib/types";
 import { hoySeEntrega, mensajeEntrega, type FilaEntrega } from "@/lib/entregas";
 import { BotonAvisoEntrega } from "@/components/BotonAvisoEntrega";
+import { HistorialGuia } from "@/components/HistorialGuia";
 
 export const dynamic = "force-dynamic";
 
@@ -222,7 +223,8 @@ function Alertas({ todas, sp, transportadoras, pais, gestiones }: { todas: Alert
                 <button className="rounded-xl border border-gray-200 px-3 py-2 text-sm hover:bg-gray-50">Cambiar</button>
               </form>
             </div>
-            <div className="md:col-span-4">
+            <div className="grid gap-3 md:col-span-4 lg:grid-cols-2">
+              <HistorialGuia pedido={a.pedido} />
               <HistorialGestion id={a.pedido.id} gestion={gestiones[a.pedido.id]} pais={pais} />
             </div>
           </div>
@@ -368,6 +370,7 @@ function HoySeEntrega({ filas, pais, sp, transportadoras }: { filas: FilaEntrega
                 <div className="text-xs text-gray-500">Hace {diasEnEstado(p)} días en este estado</div>
               </div>
               <BotonAvisoEntrega id={p.id} link={link} avisado={f.avisado} tipo={f.tipo} />
+              <div className="md:col-span-4"><HistorialGuia pedido={p} /></div>
             </div>
           );
         })}

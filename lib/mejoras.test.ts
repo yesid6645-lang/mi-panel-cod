@@ -74,3 +74,17 @@ test("campañas amarradas a mano: no se adivinan por nombre", async () => {
   // Belani elegida a mano sin campañas: ya no se le asigna por nombre
   assert.equal(productoDeCampana([{ ...belani, campanasMeta: [], campanasManual: true }, otro], "999", "Belani - CBO"), undefined);
 });
+
+test("historial de la guía desde Dropi, ordenado y con foto", async () => {
+  const { movimientosGuia } = await import("./dropi");
+  const m = movimientosGuia({
+    servientrega_movements: [
+      { id: 2, nom_mov: "INCIDENCIA VALIDADA", created_at: "2026-12-11T11:39:46", image_evidence: "https://courier-api.forzadelivery.io/Courier/GetImgDelivery?id=abc" },
+      { id: 1, nom_mov: "EN REPARTO", created_at: "2026-12-11T08:42:16", image_evidence: null },
+    ],
+  })!;
+  assert.deepEqual(m.map((x) => x.texto), ["EN REPARTO", "INCIDENCIA VALIDADA"]);
+  assert.equal(m[1].foto?.startsWith("https://courier-api.forzadelivery.io"), true);
+  assert.equal(m[0].foto, undefined);
+  assert.equal(movimientosGuia({ servientrega_movements: [] }), undefined);
+});

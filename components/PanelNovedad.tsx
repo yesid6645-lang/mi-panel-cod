@@ -5,6 +5,7 @@ import { NOMBRE_ESTADO } from "@/lib/volty";
 import { dinero } from "@/lib/formato";
 import type { EstadoNovedad, SolucionNovedad, TipoNovedad } from "@/lib/types";
 import { HistorialGestion } from "./HistorialGestion";
+import { HistorialGuia } from "./HistorialGuia";
 
 /** ISO → valor de <input type="datetime-local"> en la hora de la tienda. */
 function aLocal(iso: string | undefined, pais: string) {
@@ -61,6 +62,7 @@ export function PanelNovedad({ f, pais, responsables }: { f: FilaNovedad; pais: 
             {p.volty && <div className="text-violet-700">VoltyChat #{p.volty.numero}{p.volty.referencia ? ` · ${p.volty.referencia}` : ""} · {NOMBRE_ESTADO[p.volty.estado] ?? p.volty.estado}</div>}
             {p.novedad && <div className="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-amber-800">⚠️ {p.novedad}</div>}
           </div>
+          <HistorialGuia pedido={p} abierto />
           <div className="rounded-xl bg-white p-3">
             <div className="etiqueta mb-1">Cliente</div>
             <div className="font-medium">{p.cliente}</div>
