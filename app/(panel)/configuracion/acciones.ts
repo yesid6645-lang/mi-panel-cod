@@ -40,7 +40,7 @@ export async function guardarTienda(form: FormData) {
   const shopify = dominio
     ? {
         dominio,
-        token: texto("shopifyToken") || previo?.token,
+        token: form.get("shopifyBorrarToken") ? undefined : texto("shopifyToken") || previo?.token,
         clientId: texto("shopifyClientId") || previo?.clientId,
         clientSecret: texto("shopifyClientSecret") || previo?.clientSecret,
       }

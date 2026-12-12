@@ -178,6 +178,11 @@ function CamposTienda({ tienda, meta }: { tienda?: Tienda; meta?: ConexionMeta }
         <label className="space-y-1">
           <span>Token de acceso <span className="text-gray-400">(shpat_…)</span></span>
           <input name="shopifyToken" type="password" autoComplete="off" placeholder={tienda?.shopify?.token ? "•••••••• guardado" : "si creaste la app en el admin de Shopify"} className={campo} />
+          {tienda?.shopify?.token && (
+            <span className="flex items-center gap-2 text-xs text-gray-500">
+              <input type="checkbox" name="shopifyBorrarToken" value="1" /> Borrar el token guardado (usar solo client ID + secret)
+            </span>
+          )}
         </label>
         <label className="space-y-1">
           <span>Client ID <span className="text-gray-400">(app del Dev Dashboard)</span></span>

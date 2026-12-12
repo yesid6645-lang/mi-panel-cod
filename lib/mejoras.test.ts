@@ -88,3 +88,24 @@ test("historial de la guía desde Dropi, ordenado y con foto", async () => {
   assert.equal(m[0].foto, undefined);
   assert.equal(movimientosGuia({ servientrega_movements: [] }), undefined);
 });
+
+test("Shopify: con 401 pide un token nuevo con client id + secret y reintenta", async () => {
+  const { traerPedidosShopify } = await import("./shopify");
+  const original = globalThis.fetch;
+  const llamadas: string[] = [];
+  globalThis.fetch = (async (url: string, init: any) => {
+    if (url.includes("/oauth/access_token")) { llamadas.push("oauth"); return new Response(JSON.stringify({ access_token: "nuevo", expires_in: 86399 })); }
+    const tok = init.headers["X-Shopify-Access-Token"];
+    llamadas.push(`graphql:${tok}`);
+    if (tok !== "nuevo") return new Response(JSON.stringify({ errors: "[API] Invalid API key or access token" }), { status: 401 });
+    return new Response(JSON.stringify({ data: { orders: { pageInfo: { hasNextPage: false }, nodes: [{ legacyResourceId: "1", name: "#1001", createdAt: "2026-12-10T10:00:00Z", totalPriceSet: { shopMoney: { amount: "160" } }, lineItems: { nodes: [] } }] } } }));
+  }) as typeof fetch;
+  try {
+    const t = { id: "gt", shopify: { dominio: "x.myshopify.com", token: "viejo", clientId: "id", clientSecret: "secreto" } } as never;
+    const r = await traerPedidosShopify(t, "2026-12-01", "2026-12-12");
+    assert.equal(r.pedidos.length, 1);
+    assert.deepEqual(llamadas, ["graphql:viejo", "oauth", "graphql:nuevo"]);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

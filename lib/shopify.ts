@@ -10,12 +10,13 @@ const tokens = new Map<string, { token: string; vence: number }>();
 
 const dominio = (d: string) => d.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
 
-async function token(t: Tienda): Promise<string> {
+/** Token para la API. `credenciales` obliga a usar client id + secret (ignora el token guardado y el de memoria). */
+async function token(t: Tienda, credenciales = false): Promise<string> {
   const c = t.shopify!;
-  if (c.token) return c.token;
+  if (c.token && !credenciales) return c.token;
   if (!c.clientId || !c.clientSecret) throw new Error("Falta el token de Shopify (o el client id y secret) en Tiendas y conexiones.");
   const guardado = tokens.get(t.id);
-  if (guardado && guardado.vence > Date.now() + 60_000) return guardado.token;
+  if (!credenciales && guardado && guardado.vence > Date.now() + 60_000) return guardado.token;
   const res = await fetch(`https://${dominio(c.dominio)}/admin/oauth/access_token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -59,12 +60,20 @@ async function traerPagina(t: Tienda, desde: string, hasta: string, conCliente: 
   if (!t.shopify?.dominio) throw new Error("Esta tienda no tiene Shopify conectado.");
   const url = `https://${dominio(t.shopify.dominio)}/admin/api/${VERSION}/graphql.json`;
   const headers = { "Content-Type": "application/json", "X-Shopify-Access-Token": await token(t) };
+  // Si Shopify rechaza el token (guardado viejo o temporal revocado), se pide uno nuevo con client id + secret una vez
+  let reintentado = !(t.shopify.clientId && t.shopify.clientSecret);
   const q = `created_at:>=${desde} created_at:<=${hasta}T23:59:59`;
   const out: PedidoShopify[] = [];
   let after: string | null = null;
   for (;;) {
     const res = await fetch(url, { method: "POST", headers, body: JSON.stringify({ query: consulta(conCliente), variables: { q, after } }) });
     const json: any = await res.json().catch(() => ({}));
+    if (res.status === 401 && !reintentado) {
+      reintentado = true;
+      tokens.delete(t.id);
+      headers["X-Shopify-Access-Token"] = await token(t, true);
+      continue;
+    }
     if (res.status === 401 || res.status === 403) {
       // Mostrar lo que dice Shopify: distingue app sin instalar, permiso faltante o token inválido
       const detalle = JSON.stringify(json.errors ?? json).slice(0, 220);
