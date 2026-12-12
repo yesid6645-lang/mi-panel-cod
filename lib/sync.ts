@@ -56,10 +56,12 @@ export async function actualizar(tiendaId: string, per: Periodo, fuente: "dropi"
     if (!s?.dominio || !(s.token || (s.clientId && s.clientSecret))) out.shopify = { ok: false, omitido: true, error: "sin conectar" };
     else
       try {
-        const ps = await traerPedidosShopify(tienda, per.desde, per.hasta);
+        const { pedidos: ps, sinDatosCliente } = await traerPedidosShopify(tienda, per.desde, per.hasta);
         await guardarPedidosShopify(ps);
         tienda.ultimaActualizacion = { ...tienda.ultimaActualizacion, shopify: ahora };
-        out.shopify = { ok: true, pedidos: ps.length };
+        out.shopify = sinDatosCliente
+          ? { ok: false, pedidos: ps.length, error: `Trae ${ps.length} pedidos, pero SIN dirección ni teléfono: en el Dev Dashboard de Shopify falta aprobar "datos protegidos de clientes" (nombre, dirección, teléfono). Detalle: ${sinDatosCliente}` }
+          : { ok: true, pedidos: ps.length };
       } catch (e) {
         out.shopify = { ok: false, error: (e as Error).message };
       }

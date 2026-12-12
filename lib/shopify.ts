@@ -27,20 +27,35 @@ async function token(t: Tienda): Promise<string> {
   return json.access_token;
 }
 
-const CONSULTA = `query($q: String!, $after: String) {
+const consulta = (conCliente: boolean) => `query($q: String!, $after: String) {
   orders(first: 100, after: $after, query: $q, sortKey: CREATED_AT) {
     pageInfo { hasNextPage endCursor }
     nodes {
-      legacyResourceId name createdAt cancelledAt phone note
+      legacyResourceId name createdAt cancelledAt
       totalPriceSet { shopMoney { amount } }
-      customer { firstName lastName phone }
-      shippingAddress { name phone city province address1 address2 }
       lineItems(first: 10) { nodes { title quantity } }
+      ${conCliente ? "phone note customer { firstName lastName phone } shippingAddress { name phone city province address1 address2 }" : ""}
     }
   }
 }`;
 
-export async function traerPedidosShopify(t: Tienda, desde: string, hasta: string): Promise<PedidoShopify[]> {
+/**
+ * Pedidos del rango. Si Shopify no deja leer los datos del cliente (falta
+ * aprobar "datos protegidos de clientes"), trae los pedidos sin ellos y lo avisa.
+ */
+export async function traerPedidosShopify(t: Tienda, desde: string, hasta: string): Promise<{ pedidos: PedidoShopify[]; sinDatosCliente?: string }> {
+  try {
+    return { pedidos: await traerPagina(t, desde, hasta, true) };
+  } catch (e) {
+    const msg = (e as Error).message;
+    // ¿Sin datos del cliente sí funciona? Entonces el bloqueo es de datos protegidos, no del permiso de pedidos
+    const pedidos = await traerPagina(t, desde, hasta, false).catch(() => null);
+    if (!pedidos) throw e;
+    return { pedidos, sinDatosCliente: msg };
+  }
+}
+
+async function traerPagina(t: Tienda, desde: string, hasta: string, conCliente: boolean): Promise<PedidoShopify[]> {
   if (!t.shopify?.dominio) throw new Error("Esta tienda no tiene Shopify conectado.");
   const url = `https://${dominio(t.shopify.dominio)}/admin/api/${VERSION}/graphql.json`;
   const headers = { "Content-Type": "application/json", "X-Shopify-Access-Token": await token(t) };
@@ -48,7 +63,7 @@ export async function traerPedidosShopify(t: Tienda, desde: string, hasta: strin
   const out: PedidoShopify[] = [];
   let after: string | null = null;
   for (;;) {
-    const res = await fetch(url, { method: "POST", headers, body: JSON.stringify({ query: CONSULTA, variables: { q, after } }) });
+    const res = await fetch(url, { method: "POST", headers, body: JSON.stringify({ query: consulta(conCliente), variables: { q, after } }) });
     const json: any = await res.json().catch(() => ({}));
     if (res.status === 401 || res.status === 403) {
       // Mostrar lo que dice Shopify: distingue app sin instalar, permiso faltante o token inválido
