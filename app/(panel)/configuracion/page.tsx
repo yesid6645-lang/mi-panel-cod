@@ -186,7 +186,7 @@ function CamposTienda({ tienda, meta }: { tienda?: Tienda; meta?: ConexionMeta }
         </label>
         <label className="space-y-1">
           <span>Client ID <span className="text-gray-400">(app del Dev Dashboard)</span></span>
-          <input name="shopifyClientId" autoComplete="off" placeholder={tienda?.shopify?.clientId ? "guardado" : "o usa client ID + secret"} className={campo} />
+          <input name="shopifyClientId" autoComplete="off" defaultValue={tienda?.shopify?.clientId} placeholder="o usa client ID + secret" className={campo} />
         </label>
         <label className="space-y-1">
           <span>Client secret</span>

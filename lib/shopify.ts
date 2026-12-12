@@ -30,8 +30,10 @@ async function token(t: Tienda, credenciales = false): Promise<string> {
     // Respuesta que no es JSON (página de error): se muestra tal cual
   }
   if (!res.ok || !json.access_token) {
-    const detalle = json.error_description ?? json.error ?? json.errors ?? texto.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
-    const pista = /app_not_installed|not installed/i.test(JSON.stringify(detalle))
+    const detalle = json.error_description ?? json.error ?? json.errors ?? texto.replace(/<(style|script)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+    const pista = /application_cannot_be_found/i.test(JSON.stringify(detalle))
+      ? "no existe ninguna app con ese client ID: copia el ID de cliente de nuevo desde el Dev Dashboard (Configuración → Credenciales) con el botón de copiar"
+      : /app_not_installed|not installed/i.test(JSON.stringify(detalle))
       ? "la app no está instalada en esta tienda: instálala desde el Dev Dashboard (Distribución → Instalar)"
       : /invalid_client|client/i.test(JSON.stringify(detalle))
         ? "el client ID o el secret no coinciden: cópialos de nuevo con el botón de copiar en el Dev Dashboard (Configuración de la app → Credenciales)"

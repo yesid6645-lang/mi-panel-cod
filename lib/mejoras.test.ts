@@ -109,3 +109,20 @@ test("Shopify: con 401 pide un token nuevo con client id + secret y reintenta", 
     globalThis.fetch = original;
   }
 });
+
+test("Shopify: el 400 application_cannot_be_found se explica sin el HTML", async () => {
+  const { traerPedidosShopify } = await import("./shopify");
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response("<html><head><title>400 - Oauth error application_cannot_be_found</title><style>* { border:0; margin:0; }</style></head><body><h1>Oauth error application_cannot_be_found</h1></body></html>", { status: 400 })) as unknown as typeof fetch;
+  try {
+    const t = { id: "gt2", shopify: { dominio: "x.myshopify.com", clientId: "malo", clientSecret: "s" } } as never;
+    await assert.rejects(traerPedidosShopify(t, "2026-12-01", "2026-12-12"), (e: Error) => {
+      assert.match(e.message, /no existe ninguna app con ese client ID/);
+      assert.doesNotMatch(e.message, /border:0/);
+      return true;
+    });
+  } finally {
+    globalThis.fetch = original;
+  }
+});
