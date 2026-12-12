@@ -141,8 +141,30 @@ export interface NotaGestion {
   texto?: string;
 }
 
+export type EstadoConfirmacion = "sin_contactar" | "contactado" | "esperando_respuesta" | "confirmado" | "cancelado";
+
+export type MotivoNoConfirma =
+  | "no_contesta"
+  | "numero_errado"
+  | "ya_no_quiere"
+  | "precio"
+  | "sin_dinero"
+  | "duplicado"
+  | "broma"
+  | "fuera_cobertura"
+  | "otro";
+
+/** Ficha de un pedido sin confirmar: en qué va el contacto y por qué no confirma. */
+export interface FichaConfirmacion {
+  estado: EstadoConfirmacion;
+  motivo?: MotivoNoConfirma;
+  responsable?: string;
+  proximaAccion?: string; // ISO
+}
+
 export interface Gestion {
   estado: EstadoGestion;
+  confirmacion?: FichaConfirmacion;
   nota?: string; // última nota (versiones anteriores)
   historial?: NotaGestion[];
   novedad?: FichaNovedad;

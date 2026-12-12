@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { guardarGestion, leerGestion, leerConfig, guardarTienda } from "@/lib/db";
 import { usuarioActual } from "@/lib/auth";
-import type { EstadoGestion, EstadoNovedad, FichaNovedad, NotaGestion, SolucionNovedad, TipoNota, TipoNovedad } from "@/lib/types";
+import type { EstadoConfirmacion, EstadoGestion, EstadoNovedad, FichaConfirmacion, FichaNovedad, MotivoNoConfirma, NotaGestion, SolucionNovedad, TipoNota, TipoNovedad } from "@/lib/types";
+import { ESTADOS_CONFIRMACION, MOTIVOS } from "@/lib/confirmaciones";
 import { TIPOS_NOVEDAD, SOLUCIONES, ESTADOS_NOVEDAD } from "@/lib/novedades";
 import { PAISES } from "@/lib/paises";
 
@@ -34,10 +35,17 @@ export async function agregarNota(form: FormData) {
   const eraNueva = previa?.novedad?.estado === "nueva" && !previa.historial?.length;
   const novedad = previa?.novedad && previa.novedad.estado === "nueva" ? { ...previa.novedad, estado: "en_gestion" as const } : previa?.novedad;
   if (eraNueva) await descontarNueva(id);
+  // En un pedido sin confirmar: la primera acción lo pasa a "contactado"; confirmó/canceló cierran la ficha
+  const confirmacion: FichaConfirmacion | undefined =
+    tipo === "confirmo" ? { ...previa?.confirmacion, estado: "confirmado" }
+    : tipo === "cancelo" ? { ...previa?.confirmacion, estado: "cancelado" }
+    : !previa?.confirmacion || previa.confirmacion.estado === "sin_contactar" ? { ...previa?.confirmacion, estado: "contactado" }
+    : previa.confirmacion;
   await guardarGestion(id, {
     estado: estado || (previa?.estado === "nuevo" || !previa ? "en_contacto" : previa.estado),
     historial,
     novedad,
+    confirmacion,
     actualizado: ahora,
   });
   revalidatePath("/logistica");
@@ -100,4 +108,39 @@ async function descontarNueva(pedidoId: string) {
   const t = tiendas.find((x) => pedidoId.startsWith(x.id + "-"));
   if (!t?.contadores?.novedadesNuevas) return;
   await guardarTienda({ ...t, contadores: { ...t.contadores, novedadesNuevas: t.contadores.novedadesNuevas - 1 } });
+}
+
+/** Guarda la ficha de un pedido sin confirmar (estado, motivo, responsable, próxima acción) y deja el cambio en el historial. */
+export async function guardarConfirmacion(form: FormData) {
+  const id = String(form.get("id"));
+  const pais = String(form.get("pais") || "EC");
+  const previa = await leerGestion(id);
+  const antes: Partial<FichaConfirmacion> = previa?.confirmacion ?? {};
+  const ahora = new Date().toISOString();
+  const texto = (k: string) => String(form.get(k) ?? "").trim() || undefined;
+  const local = texto("proximaAccion");
+  const ficha: FichaConfirmacion = {
+    estado: (texto("estadoConfirmacion") as EstadoConfirmacion) ?? "contactado",
+    motivo: texto("motivo") as MotivoNoConfirma | undefined,
+    responsable: texto("responsable"),
+    proximaAccion: local ? new Date(Date.parse(local + ":00Z") - (PAISES[pais]?.utc ?? -5) * 3600e3).toISOString() : undefined,
+  };
+  const cambios = [
+    ficha.estado !== antes.estado && `estado: ${ESTADOS_CONFIRMACION[ficha.estado].nombre}`,
+    ficha.motivo !== antes.motivo && ficha.motivo && `motivo: ${MOTIVOS[ficha.motivo]}`,
+    ficha.responsable !== antes.responsable && ficha.responsable && `responsable: ${ficha.responsable}`,
+    ficha.proximaAccion !== antes.proximaAccion && local && `próxima acción: ${local.replace("T", " ")}`,
+  ].filter(Boolean);
+  const comentario = texto("comentario");
+  const historial = [...(previa?.historial ?? [])];
+  if (cambios.length || comentario)
+    historial.push({ fecha: ahora, autor: (await usuarioActual()) ?? undefined, tipo: "nota", texto: [cambios.join(" · "), comentario].filter(Boolean).join(" — ") });
+  await guardarGestion(id, {
+    ...previa,
+    estado: ficha.estado === "confirmado" || ficha.estado === "cancelado" ? "resuelta" : "en_contacto",
+    historial,
+    confirmacion: ficha,
+    actualizado: ahora,
+  });
+  revalidatePath("/logistica");
 }

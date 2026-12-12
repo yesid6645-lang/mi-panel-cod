@@ -4,13 +4,17 @@ import { alertas, linkWhatsapp, diasEnEstado, REGLAS, type Alerta } from "@/lib/
 import type { EstadoGestion, Gestion, GrupoEstado, Pedido } from "@/lib/types";
 import { HistorialGestion } from "@/components/HistorialGestion";
 import { PanelNovedad } from "@/components/PanelNovedad";
+import { PanelConfirmacion } from "@/components/PanelConfirmacion";
+import { pendientesConfirmar, ESTADOS_CONFIRMACION, MOTIVOS, type FilaConfirmar } from "@/lib/confirmaciones";
+import { resumen } from "@/lib/metrics";
+import { ventana } from "@/lib/periodo";
 import { novedades, TIPOS_NOVEDAD, type FilaNovedad } from "@/lib/novedades";
 import { dinero } from "@/lib/formato";
 import { BotonActualizar } from "@/components/BotonActualizar";
 import { cambiarGestion } from "./acciones";
 import { cruzar } from "@/lib/shopify";
 import { conVolty, NOMBRE_ESTADO } from "@/lib/volty";
-import { numeroWhatsapp, horasDesde, textoHoras } from "@/lib/paises";
+import { textoHoras, numeroWhatsapp } from "@/lib/paises";
 import type { PedidoVolty } from "@/lib/types";
 import type { PedidoShopify } from "@/lib/types";
 
@@ -62,7 +66,9 @@ export default async function Logistica({ searchParams }: { searchParams: Promis
   // Las novedades tienen su propia pestaña; en Alertas quedan agencia, estancados y sin despachar
   const filasNovedad = novedades(pedidos, db.gestiones, tienda?.pais ?? "EC");
   const todas = alertas(pedidos, db.gestiones).filter((a) => a.tipo !== "novedad" && !(a.tipo === null && a.gestion.novedad));
-  const porConfirmar = pendientesConfirmar(db.pedidosVolty ?? [], db.pedidos, tienda?.pais ?? "EC");
+  const porConfirmar = pendientesConfirmar(db.pedidosVolty ?? [], db.pedidos, db.gestiones ?? {}, tienda?.pais ?? "EC");
+  // CPA promedio de los últimos 30 días: lo que cuesta cada pedido que no se confirma
+  const cpa = resumen(db.pedidos, db.pauta, ventana({ desde: hoy, hasta: hoy }, 30, 0)).cpa;
   // Pedidos de Shopify (últimos 30 días, no cancelados) que no aparecen en Dropi
   const hace30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const sinDropi = cruzar((db.pedidosShopify ?? []).filter((x) => !x.cancelado && x.creadoEn.slice(0, 10) >= hace30), db.pedidos)
@@ -105,7 +111,7 @@ export default async function Logistica({ searchParams }: { searchParams: Promis
         <CentroNovedades filas={filasNovedad} sinDropi={voltySinDropi} pais={tienda?.pais ?? "EC"} sp={sp} transportadoras={transportadoras} />
       )}
       {tab === "confirmar" && (
-        <PorConfirmar filas={porConfirmar} pais={tienda?.pais ?? "EC"} gestiones={db.gestiones ?? {}} sp={sp} conVoltyChat={!!tienda?.voltyToken} />
+        <CentroConfirmaciones filas={porConfirmar} pais={tienda?.pais ?? "EC"} sp={sp} conVoltyChat={!!tienda?.voltyToken} cpa={cpa} />
       )}
       {tab === "ordenes" && <Ordenes pedidos={pedidos} sp={sp} transportadoras={transportadoras} />}
       {tab === "shopify" && <SinDropi pedidos={sinDropi} pais={tienda?.pais ?? "EC"} />}
@@ -119,6 +125,7 @@ function Filtros({ sp, transportadoras, conGrupo }: { sp: Params; transportadora
     <form className="flex flex-wrap gap-3" action="/logistica">
       <input type="hidden" name="tab" value={sp.tab ?? "alertas"} />
       {sp.bandeja && <input type="hidden" name="bandeja" value={sp.bandeja} />}
+      {!conGrupo && sp.grupo && <input type="hidden" name="grupo" value={sp.grupo} />}
       <input name="q" defaultValue={sp.q} placeholder="Buscar guía, cliente, teléfono, producto, ciudad o estado…" className={`${campo} min-w-64 flex-1`} />
       {conGrupo && (
         <select name="grupo" defaultValue={sp.grupo ?? ""} className={campo}>
@@ -142,10 +149,9 @@ function Filtros({ sp, transportadoras, conGrupo }: { sp: Params; transportadora
 
 function Alertas({ todas, sp, transportadoras, pais, gestiones }: { todas: Alerta[]; sp: Params; transportadoras: string[]; pais: string; gestiones: Record<string, Gestion> }) {
   const bandeja = BANDEJAS.some(([k]) => k === sp.bandeja) ? sp.bandeja! : "porAtender";
-  const filtradas = todas
-    .filter((a) => bandeja === "todas" || a.bandeja === bandeja)
-    .filter((a) => !sp.q || coincide(a.pedido, sp.q))
-    .filter((a) => !sp.transp || a.pedido.transportadora === sp.transp);
+  // Con filtros, los conteos de arriba también se recalculan
+  todas = todas.filter((a) => !sp.q || coincide(a.pedido, sp.q)).filter((a) => !sp.transp || a.pedido.transportadora === sp.transp);
+  const filtradas = todas.filter((a) => bandeja === "todas" || a.bandeja === bandeja);
   const cuenta = (e: EstadoGestion) => todas.filter((a) => a.tipo && a.gestion.estado === e).length;
 
   return (
@@ -297,127 +303,6 @@ function SinDropi({ pedidos, pais }: { pedidos: PedidoShopify[]; pais: string })
   );
 }
 
-// ---- Por confirmar ---------------------------------------------------------
-
-interface FilaConfirmar {
-  id: string; // clave del historial
-  etapa: "confirmar" | "sinGuia";
-  estado: string;
-  numero: string; // "VoltyChat #241 · #1232" o la guía/id de Dropi
-  cliente: string;
-  telefono: string;
-  ciudad: string;
-  productos: string;
-  total: number;
-  horas: number | null;
-}
-
-/**
- * Pedidos que aún no salen: por confirmar y confirmados sin guía. Vienen de
- * VoltyChat (que sabe cuándo entró el pedido); sin VoltyChat, de los pedidos de
- * Dropi en "pendiente de confirmación".
- */
-function pendientesConfirmar(volty: PedidoVolty[], dropi: Pedido[], pais: string): FilaConfirmar[] {
-  const confirmar = ["pendiente_confirmacion", "confirmando"];
-  const sinGuia = ["confirmado", "por_despachar", "sin_guia", "sincronizado"];
-  const filas: FilaConfirmar[] = volty.length
-    ? volty
-        .filter((v) => confirmar.includes(v.estado) || sinGuia.includes(v.estado))
-        .map((v) => ({
-          id: v.id,
-          etapa: confirmar.includes(v.estado) ? "confirmar" : "sinGuia",
-          estado: NOMBRE_ESTADO[v.estado] ?? v.estado,
-          numero: `VoltyChat #${v.numero}${v.referencia ? ` · ${v.referencia}` : ""}`,
-          cliente: v.cliente,
-          telefono: v.telefono,
-          ciudad: v.ciudad,
-          productos: v.productos,
-          total: v.total,
-          horas: horasDesde(v.creadoEn, pais),
-        }))
-    : dropi
-        .filter((p) => p.grupo === "pendiente" && /CONFIRM/i.test(p.estado))
-        .map((p) => ({
-          id: p.id,
-          etapa: "confirmar",
-          estado: p.estado,
-          numero: `Dropi #${p.guia ?? p.id.split("-").pop()}`,
-          cliente: p.cliente,
-          telefono: p.telefono,
-          ciudad: p.ciudad,
-          productos: p.productoNombre + (p.unidades > 1 ? ` x${p.unidades}` : ""),
-          total: p.total,
-          horas: horasDesde(p.creadoEn, pais),
-        }));
-  return filas.sort((a, b) => (b.horas ?? 0) - (a.horas ?? 0));
-}
-
-/** Color según cuánto lleva esperando: más de 4 h atención, más de 24 h urgente. */
-const nivel = (h: number | null) => (h === null ? "" : h >= 24 ? "bg-red-50 text-red-600" : h >= 4 ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700");
-
-function PorConfirmar({ filas, pais, gestiones, sp, conVoltyChat }: { filas: FilaConfirmar[]; pais: string; gestiones: Record<string, Gestion>; sp: Params; conVoltyChat: boolean }) {
-  const etapa = sp.bandeja === "sinGuia" ? "sinGuia" : "confirmar";
-  const lista = filas.filter((f) => f.etapa === etapa).filter((f) => !sp.q || [f.cliente, f.telefono, f.numero, f.productos, f.ciudad].some((x) => x?.toLowerCase().includes(sp.q!.toLowerCase())));
-  const de = (e: string) => filas.filter((f) => f.etapa === e);
-  const urgentes = de(etapa).filter((f) => (f.horas ?? 0) >= 24);
-  const plata = de(etapa).reduce((a, f) => a + f.total, 0);
-  const wa = (f: FilaConfirmar) => {
-    const texto =
-      f.etapa === "confirmar"
-        ? `Hola ${f.cliente.split(" ")[0] || ""} 👋 Recibimos tu pedido (${f.productos}) por ${dinero(f.total)}. ¿Nos confirmas tu dirección para despacharlo hoy?`
-        : `Hola ${f.cliente.split(" ")[0] || ""} 👋 Tu pedido (${f.productos}) ya está confirmado y lo estamos preparando para despacho.`;
-    return `https://wa.me/${numeroWhatsapp(f.telefono, pais)}?text=${encodeURIComponent(texto)}`;
-  };
-  return (
-    <div className="space-y-5">
-      {!conVoltyChat && (
-        <p className="tarjeta p-4 text-sm text-amber-700">Conecta VoltyChat en Tiendas y conexiones para ver todos los pedidos por confirmar con la hora exacta en que entraron. Ahora se muestran los de Dropi.</p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        {([["confirmar", "Por confirmar"], ["sinGuia", "Confirmados sin guía"]] as const).map(([k, l]) => (
-          <Link key={k} href={url(sp, { tab: "confirmar", bandeja: k })} className={`rounded-xl border px-4 py-2 text-sm ${etapa === k ? "border-blue-600 bg-blue-600 text-white" : "border-gray-200 bg-white"}`}>
-            {l} {de(k).length}
-          </Link>
-        ))}
-      </div>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="tarjeta p-4"><div className="text-xs text-gray-500">Pedidos</div><div className="text-2xl font-semibold">{de(etapa).length}</div></div>
-        <div className="tarjeta p-4"><div className="text-xs text-gray-500">Plata detenida</div><div className="text-2xl font-semibold">{dinero(plata)}</div></div>
-        <div className="tarjeta p-4"><div className="text-xs text-gray-500">Más de 24 horas</div><div className={`text-2xl font-semibold ${urgentes.length ? "text-red-500" : "text-emerald-600"}`}>{urgentes.length}</div></div>
-      </div>
-      <form action="/logistica" className="flex gap-2">
-        <input type="hidden" name="tab" value="confirmar" />
-        <input type="hidden" name="bandeja" value={etapa} />
-        <input name="q" defaultValue={sp.q} placeholder="Buscar cliente, teléfono, pedido, producto o ciudad…" className="min-w-64 flex-1 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm" />
-        <button className="rounded-xl bg-gray-900 px-4 py-2 text-sm text-white">Buscar</button>
-      </form>
-      <div className="tarjeta divide-y divide-gray-100">
-        {lista.length === 0 && <div className="p-8 text-center text-sm text-emerald-600">✓ No hay pedidos en esta bandeja.</div>}
-        {lista.map((f) => (
-          <div key={f.id} className="space-y-3 p-4">
-            <div className="grid gap-3 md:grid-cols-[1.2fr_1.4fr_auto_auto] md:items-center">
-              <div>
-                <div className="font-medium">{f.cliente || "Sin nombre"}</div>
-                <div className="text-sm text-blue-600">{f.telefono}</div>
-                <div className="text-xs text-gray-400">{f.ciudad}</div>
-              </div>
-              <div>
-                <div className="font-medium">{f.numero} · {dinero(f.total)}</div>
-                <div className="text-sm text-gray-500">{f.productos}</div>
-                <div className="text-xs text-gray-400">{f.estado}</div>
-              </div>
-              <span className={`rounded-full px-3 py-1 text-center text-sm font-medium ${nivel(f.horas)}`}>hace {textoHoras(f.horas)}</span>
-              <a href={wa(f)} target="_blank" rel="noreferrer" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-sm text-emerald-700 hover:bg-emerald-100">WhatsApp</a>
-            </div>
-            <HistorialGestion id={f.id} gestion={gestiones[f.id]} pais={pais} />
-          </div>
-        ))}
-      </div>
-      <p className="text-xs text-gray-400">Verde: menos de 4 horas · amarillo: 4 a 24 horas · rojo: más de 24 horas sin {etapa === "confirmar" ? "confirmar" : "despachar"}.</p>
-    </div>
-  );
-}
-
 // ---- Centro de novedades ---------------------------------------------------
 
 const BANDEJAS_NOVEDAD = [
@@ -429,21 +314,20 @@ const BANDEJAS_NOVEDAD = [
 
 function CentroNovedades({ filas, sinDropi, pais, sp, transportadoras }: { filas: FilaNovedad[]; sinDropi: PedidoVolty[]; pais: string; sp: Params; transportadoras: string[] }) {
   const bandeja = BANDEJAS_NOVEDAD.some(([k]) => k === sp.bandeja) ? sp.bandeja! : "abiertas";
-  const abiertas = filas.filter((f) => f.abierta);
-  const cerradas = filas.filter((f) => !f.abierta || f.ficha.estado === "solucionada" || f.ficha.estado === "devolucion");
+  // Los filtros (transportadora, búsqueda) cambian también las cifras de arriba; el tipo se aplica a la lista
+  const filtradas = filas.filter((f) => !sp.transp || f.pedido.transportadora === sp.transp).filter((f) => !sp.q || coincide(f.pedido, sp.q));
+  const abiertas = filtradas.filter((f) => f.abierta);
+  const cerradas = filtradas.filter((f) => !f.abierta || f.ficha.estado === "solucionada" || f.ficha.estado === "devolucion");
   const de: Record<string, FilaNovedad[]> = {
     abiertas,
     nuevas: abiertas.filter((f) => f.nueva),
     vencidas: abiertas.filter((f) => f.vencida),
     cerradas,
   };
-  const lista = de[bandeja]
-    .filter((f) => !sp.transp || f.pedido.transportadora === sp.transp)
-    .filter((f) => !sp.grupo || f.ficha.tipo === sp.grupo)
-    .filter((f) => !sp.q || coincide(f.pedido, sp.q));
+  const lista = de[bandeja].filter((f) => !sp.grupo || f.ficha.tipo === sp.grupo);
 
   // Tiempo hasta la primera acción (de las que ya tienen alguna)
-  const primeras = filas
+  const primeras = filtradas
     .map((f) => {
       const h = f.gestion?.historial?.[0]?.fecha;
       return h ? (Date.parse(h) - Date.parse(f.ficha.detectada)) / 3600e3 : null;
@@ -512,6 +396,112 @@ function CentroNovedades({ filas, sinDropi, pais, sp, transportadoras }: { filas
           ))}
         </section>
       )}
+    </div>
+  );
+}
+
+// ---- Centro de pedidos sin confirmar --------------------------------------
+
+const BANDEJAS_CONFIRMAR = [
+  ["todos", "Por confirmar"],
+  ["sin_contactar", "Sin contactar"],
+  ["esperando", "Contactados sin respuesta"],
+  ["vencidas", "Próxima acción vencida"],
+  ["sinGuia", "Confirmados sin guía"],
+] as const;
+
+function CentroConfirmaciones({ filas, pais, sp, conVoltyChat, cpa }: { filas: FilaConfirmar[]; pais: string; sp: Params; conVoltyChat: boolean; cpa: number | null }) {
+  const bandeja = BANDEJAS_CONFIRMAR.some(([k]) => k === sp.bandeja) ? sp.bandeja! : "todos";
+  // Filtros (producto, búsqueda): cambian también las cifras de arriba
+  const filtradas = filas
+    .filter((f) => !sp.grupo || f.producto === sp.grupo)
+    .filter((f) => !sp.q || [f.cliente, f.telefono, f.numero, f.productos, f.ciudad].some((x) => x?.toLowerCase().includes(sp.q!.toLowerCase())));
+  const pendientes = filtradas.filter((f) => f.etapa === "confirmar");
+  const de: Record<string, FilaConfirmar[]> = {
+    todos: pendientes,
+    sin_contactar: pendientes.filter((f) => f.ficha.estado === "sin_contactar"),
+    esperando: pendientes.filter((f) => f.ficha.estado === "contactado" || f.ficha.estado === "esperando_respuesta"),
+    vencidas: pendientes.filter((f) => f.vencida),
+    sinGuia: filtradas.filter((f) => f.etapa === "sinGuia"),
+  };
+  const lista = de[bandeja];
+  const plata = pendientes.reduce((a, f) => a + f.total, 0);
+  const conHoras = pendientes.filter((f) => f.horas !== null);
+  const esperaPromedio = conHoras.length ? conHoras.reduce((a, f) => a + (f.horas ?? 0), 0) / conHoras.length : null;
+  const intentosPromedio = pendientes.length ? pendientes.reduce((a, f) => a + f.intentos, 0) / pendientes.length : null;
+  const productos = [...new Set(filas.filter((f) => f.etapa === "confirmar").map((f) => f.producto))]
+    .map((p) => [p, filas.filter((f) => f.etapa === "confirmar" && f.producto === p).length] as const)
+    .sort((a, b) => b[1] - a[1]);
+  const motivos = (Object.keys(MOTIVOS) as (keyof typeof MOTIVOS)[])
+    .map((m) => [m, pendientes.filter((f) => f.ficha.motivo === m).length] as const)
+    .filter(([, n]) => n > 0);
+  const responsables = (process.env.CORREOS_PERMITIDOS ?? "").split(",").map((c) => c.trim()).filter(Boolean);
+
+  return (
+    <div className="space-y-5">
+      {!conVoltyChat && (
+        <p className="tarjeta p-4 text-sm text-amber-700">Conecta VoltyChat en Tiendas y conexiones para ver todos los pedidos por confirmar con la hora exacta en que entraron. Ahora se muestran los de Dropi.</p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {[
+          ["Por confirmar", String(pendientes.length), ""],
+          ["Plata detenida", dinero(plata), ""],
+          ["CPA en riesgo", cpa ? dinero(cpa * pendientes.length) : "—", cpa ? "text-red-600" : "", cpa ? `${pendientes.length} × CPA ${dinero(cpa)}` : "conecta Meta para calcularlo"],
+          ["Sin contactar", String(de.sin_contactar.length), de.sin_contactar.length ? "text-red-600" : "text-emerald-600"],
+          ["Más de 24 horas", String(pendientes.filter((f) => (f.horas ?? 0) >= 24).length), ""],
+          ["Espera promedio", textoHoras(esperaPromedio), "", `${intentosPromedio === null ? "—" : intentosPromedio.toFixed(1)} intentos por pedido`],
+        ].map(([t, v, c, nota]) => (
+          <div key={t} className="tarjeta p-4">
+            <div className="text-xs text-gray-500">{t}</div>
+            <div className={`text-xl font-semibold ${c}`}>{v}</div>
+            {nota && <div className="text-[11px] text-gray-400">{nota}</div>}
+          </div>
+        ))}
+      </div>
+
+      {productos.length > 1 && (
+        <div className="flex flex-wrap gap-2 text-xs">
+          <span className="py-1 text-gray-500">Por producto:</span>
+          {productos.map(([p, n]) => (
+            <Link key={p} href={url(sp, { tab: "confirmar", grupo: sp.grupo === p ? undefined : p })} className={`rounded-full border px-3 py-1 ${sp.grupo === p ? "border-blue-600 bg-blue-50 text-blue-700" : "border-gray-200 bg-white"}`}>
+              {p} · <b>{n}</b>
+            </Link>
+          ))}
+        </div>
+      )}
+      {motivos.length > 0 && (
+        <div className="flex flex-wrap gap-2 text-xs">
+          <span className="py-1 text-gray-500">Por qué no confirman:</span>
+          {motivos.map(([m, n]) => <span key={m} className="rounded-full border border-gray-200 bg-white px-3 py-1">{MOTIVOS[m]} · <b>{n}</b></span>)}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {BANDEJAS_CONFIRMAR.map(([k, l]) => (
+          <Link key={k} href={url(sp, { tab: "confirmar", bandeja: k })} className={`rounded-xl border px-4 py-2 text-sm ${bandeja === k ? "border-blue-600 bg-blue-600 text-white" : "border-gray-200 bg-white"}`}>
+            {l} {de[k].length}
+          </Link>
+        ))}
+      </div>
+
+      <form action="/logistica" className="flex flex-wrap gap-2">
+        <input type="hidden" name="tab" value="confirmar" />
+        <input type="hidden" name="bandeja" value={bandeja} />
+        <input name="q" defaultValue={sp.q} placeholder="Buscar cliente, teléfono, pedido, producto o ciudad…" className="min-w-64 flex-1 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm" />
+        <select name="grupo" defaultValue={sp.grupo ?? ""} className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm">
+          <option value="">Todos los productos</option>
+          {productos.map(([p]) => <option key={p} value={p}>{p}</option>)}
+        </select>
+        <button className="rounded-xl bg-gray-900 px-4 py-2 text-sm text-white">Filtrar</button>
+      </form>
+
+      <div className="space-y-3">
+        {lista.length === 0 && <div className="tarjeta p-8 text-center text-sm text-emerald-600">✓ No hay pedidos en esta bandeja.</div>}
+        {lista.map((f) => <PanelConfirmacion key={f.id} f={f} pais={pais} responsables={responsables} />)}
+      </div>
+      <p className="text-xs text-gray-400">
+        Colores de espera: verde menos de 4 h · amarillo 4 a 24 h · rojo más de 24 h. Estados: {Object.values(ESTADOS_CONFIRMACION).map((e) => e.nombre).join(" · ")}.
+      </p>
     </div>
   );
 }

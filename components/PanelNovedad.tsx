@@ -23,7 +23,7 @@ export function PanelNovedad({ f, pais, responsables }: { f: FilaNovedad; pais: 
   const tel = numeroWhatsapp(p.telefono, pais);
   const campo = "w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm";
   return (
-    <details open={f.nueva} className={`tarjeta group overflow-hidden ${f.nueva ? "border-red-300" : f.vencida ? "border-amber-300" : ""}`}>
+    <details className={`tarjeta group overflow-hidden ${f.nueva ? "border-red-300" : f.vencida ? "border-amber-300" : ""}`}>
       <summary className="grid cursor-pointer list-none gap-2 p-4 md:grid-cols-[auto_1.3fr_1.2fr_1fr_auto] md:items-center">
         <span className={`w-fit rounded-full px-2.5 py-1 text-xs font-semibold ${est.color}`}>{f.nueva ? "🔴 " : ""}{est.nombre}</span>
         <div>
