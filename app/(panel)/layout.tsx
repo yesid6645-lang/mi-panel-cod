@@ -3,6 +3,9 @@ import { leerConfig } from "@/lib/db";
 import { usuarioActual } from "@/lib/auth";
 import { salir } from "@/app/login/acciones";
 import { SelectorTienda } from "@/components/SelectorTienda";
+import { Vigilante } from "@/components/Vigilante";
+import { cookies } from "next/headers";
+import { COOKIE_TIENDA } from "@/lib/tiendas";
 import { diasParaVencer, DIAS_AVISO } from "@/lib/meta";
 
 type ItemMenu = { href: string; label: string; pronto?: boolean };
@@ -41,6 +44,9 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
   const aviso =
     dias === null ? null : dias < 0 ? "Tu conexión con Meta venció: la pauta no se está actualizando." : dias <= DIAS_AVISO ? `Tu conexión con Meta vence en ${dias} días.` : null;
   const usuario = await usuarioActual();
+  const elegida = (await cookies()).get(COOKIE_TIENDA)?.value;
+  const activa = db.tiendas.find((t) => t.id === elegida) ?? db.tiendas[0];
+  const nuevas = activa?.contadores?.novedadesNuevas ?? 0;
   return (
     <div className="min-h-screen md:flex">
         <aside className="border-b border-gray-200 bg-white p-4 md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:border-b-0 md:border-r">
@@ -61,6 +67,9 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
                     ) : (
                       <Link key={i.href} href={i.href} className="flex items-center justify-between whitespace-nowrap rounded-lg px-3 py-2 text-sm text-gray-700 hover:bg-gray-100">
                         {i.label}
+                        {i.href === "/logistica" && nuevas > 0 && (
+                          <span className="ml-2 rounded-full bg-red-600 px-1.5 text-[11px] font-semibold text-white" title="Novedades nuevas sin atender">{nuevas}</span>
+                        )}
                       </Link>
                     ),
                   )}
@@ -68,6 +77,7 @@ export default async function LayoutPanel({ children }: { children: React.ReactN
               </div>
             ))}
           </nav>
+          <Vigilante tiendaId={activa?.id} />
           {usuario && (
             <form action={salir} className="mt-6 border-t border-gray-100 pt-4 text-xs text-gray-500">
               <div className="truncate">{usuario}</div>

@@ -77,6 +77,7 @@ export function mapearPedido(o: Record<string, any>, tiendaId: string): Pedido {
     grupo: agruparEstado(estado),
     transportadora: String(o.distribution_company?.name ?? o.shipping_company ?? ""),
     ciudad: String(o.city ?? ""),
+    direccion: o.dir ? String(o.dir) : undefined,
     provincia: o.state ? String(o.state) : undefined,
     novedad: textoNovedad(o),
     novedadResuelta: !!(o.issue_solved_by_operator || o.issue_solved_by_parent_order),

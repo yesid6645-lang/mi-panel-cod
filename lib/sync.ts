@@ -1,9 +1,10 @@
-import { leer, guardarTienda, guardarProductos, guardarPedidos, guardarPedidosShopify, reemplazarPedidosVolty, reemplazarPauta } from "./db";
+import { leer, guardarTienda, guardarProductos, guardarPedidos, guardarPedidosShopify, reemplazarPedidosVolty, reemplazarPauta, guardarGestion } from "./db";
 import { traerPedidosShopify } from "./shopify";
-import { traerPedidosVolty, resumenVolty } from "./volty";
+import { traerPedidosVolty, resumenVolty, conVolty } from "./volty";
+import { novedades } from "./novedades";
 import { traerPedidos } from "./dropi";
 import { traerPauta } from "./meta";
-import type { Periodo, Producto } from "./types";
+import type { Periodo, Producto, Tienda } from "./types";
 
 export interface ResultadoSync {
   dropi?: { ok: boolean; pedidos?: number; error?: string };
@@ -95,6 +96,40 @@ export async function actualizar(tiendaId: string, per: Periodo, fuente: "dropi"
     out.meta = { ok: false, error: (e as Error).message };
   }
 
+  // Con pedidos nuevos de Dropi o VoltyChat: registrar las novedades que aparecieron
+  if ((fuente === "todo" || fuente === "dropi" || fuente === "volty") && (out.dropi?.ok || (out.volty?.ok && out.volty.pedidos !== undefined)))
+    try {
+      await registrarNovedades(tienda, ahora);
+    } catch {
+      // No impide la actualización; se reintenta en la siguiente
+    }
+
   await guardarTienda(tienda);
   return out;
+}
+
+/**
+ * Crea la ficha de cada novedad que el CRM ve por primera vez (estado "nueva",
+ * con la hora en que apareció), reabre las que vuelven a salir después de
+ * cerrarse, y guarda los contadores para el menú y las notificaciones.
+ */
+async function registrarNovedades(tienda: Tienda, ahora: string) {
+  const db = await leer(tienda.id, new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10));
+  const { pedidos } = conVolty(db.pedidos, db.pedidosVolty ?? []);
+  const primeraVez = !tienda.contadores;
+  const filas = novedades(pedidos, db.gestiones, tienda.pais);
+  for (const f of filas) {
+    if (!f.abierta) continue;
+    const ficha = f.gestion?.novedad;
+    const cambioDespues = (f.pedido.estadoDesde ?? "") > (ficha?.cerrada ?? "9999");
+    if (ficha && !(ficha.cerrada && cambioDespues)) continue;
+    await guardarGestion(f.pedido.id, {
+      ...(f.gestion ?? { estado: "nuevo" }),
+      // La primera vez se toma la hora en que el pedido cambió de estado (las novedades ya existían)
+      novedad: { detectada: primeraVez ? f.ficha.detectada : ahora, estado: "nueva", tipo: f.ficha.tipo },
+      actualizado: ahora,
+    });
+  }
+  const abiertas = novedades(pedidos, (await leer(tienda.id, "9999-12-31")).gestiones, tienda.pais).filter((f) => f.abierta);
+  tienda.contadores = { novedadesNuevas: abiertas.filter((f) => f.nueva).length, novedadesAbiertas: abiertas.length, actualizado: ahora };
 }

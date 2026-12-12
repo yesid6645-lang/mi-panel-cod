@@ -3,6 +3,8 @@ import { leerTienda } from "@/lib/tiendas";
 import { alertas, linkWhatsapp, diasEnEstado, REGLAS, type Alerta } from "@/lib/alertas";
 import type { EstadoGestion, Gestion, GrupoEstado, Pedido } from "@/lib/types";
 import { HistorialGestion } from "@/components/HistorialGestion";
+import { PanelNovedad } from "@/components/PanelNovedad";
+import { novedades, TIPOS_NOVEDAD, type FilaNovedad } from "@/lib/novedades";
 import { dinero } from "@/lib/formato";
 import { BotonActualizar } from "@/components/BotonActualizar";
 import { cambiarGestion } from "./acciones";
@@ -51,13 +53,15 @@ const url = (sp: Params, cambios: Partial<Params>) => {
 
 export default async function Logistica({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
-  const tab = ["ordenes", "shopify", "confirmar"].includes(sp.tab ?? "") ? sp.tab! : "alertas";
+  const tab = ["ordenes", "shopify", "confirmar", "alertas"].includes(sp.tab ?? "") ? sp.tab! : "novedades";
   // Alertas y órdenes: los últimos 90 días alcanzan (lo más viejo ya terminó)
   const { db, tienda } = await leerTienda(new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10));
   const hoy = new Date().toISOString().slice(0, 10);
   // VoltyChat: cada pedido de Dropi con su pedido en VoltyChat; si allá está en novedad, cuenta como novedad aquí
   const { pedidos, novedadesSinDropi: voltySinDropi } = conVolty(db.pedidos, db.pedidosVolty ?? []);
-  const todas = alertas(pedidos, db.gestiones);
+  // Las novedades tienen su propia pestaña; en Alertas quedan agencia, estancados y sin despachar
+  const filasNovedad = novedades(pedidos, db.gestiones, tienda?.pais ?? "EC");
+  const todas = alertas(pedidos, db.gestiones).filter((a) => a.tipo !== "novedad" && !(a.tipo === null && a.gestion.novedad));
   const porConfirmar = pendientesConfirmar(db.pedidosVolty ?? [], db.pedidos, tienda?.pais ?? "EC");
   // Pedidos de Shopify (últimos 30 días, no cancelados) que no aparecen en Dropi
   const hace30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
@@ -84,6 +88,7 @@ export default async function Logistica({ searchParams }: { searchParams: Promis
 
       <nav className="flex gap-6 border-b border-gray-200 text-sm">
         {[
+          ["novedades", `Novedades (${filasNovedad.filter((f) => f.abierta).length}${filasNovedad.some((f) => f.nueva) ? ` · ${filasNovedad.filter((f) => f.nueva).length} nuevas` : ""})`],
           ["confirmar", `Por confirmar (${porConfirmar.filter((x) => x.etapa === "confirmar").length})`],
           ["alertas", `Alertas (${todas.filter((a) => a.bandeja !== "finalizada").length})`],
           ["ordenes", "Todas las órdenes"],
@@ -96,17 +101,8 @@ export default async function Logistica({ searchParams }: { searchParams: Promis
       </nav>
 
       {tab === "alertas" && <Alertas todas={todas} sp={sp} transportadoras={transportadoras} pais={tienda?.pais ?? "EC"} gestiones={db.gestiones ?? {}} />}
-      {tab === "alertas" && voltySinDropi.length > 0 && (
-        <section className="tarjeta space-y-2 p-4">
-          <h2 className="font-semibold">Novedades en VoltyChat que no encontramos en Dropi ({voltySinDropi.length})</h2>
-          <p className="text-xs text-gray-500">Revisa estos pedidos directamente en VoltyChat (el teléfono no coincide con ningún pedido de Dropi de esas fechas).</p>
-          {voltySinDropi.map((v) => (
-            <div key={v.id} className="flex flex-wrap justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm">
-              <span><b>VoltyChat #{v.numero}</b>{v.referencia ? ` · Shopify ${v.referencia}` : ""} · {v.cliente}</span>
-              <span className="text-gray-600">{v.transportadora} · {v.ciudad} · {v.creadoEn.slice(0, 10)}</span>
-            </div>
-          ))}
-        </section>
+      {tab === "novedades" && (
+        <CentroNovedades filas={filasNovedad} sinDropi={voltySinDropi} pais={tienda?.pais ?? "EC"} sp={sp} transportadoras={transportadoras} />
       )}
       {tab === "confirmar" && (
         <PorConfirmar filas={porConfirmar} pais={tienda?.pais ?? "EC"} gestiones={db.gestiones ?? {}} sp={sp} conVoltyChat={!!tienda?.voltyToken} />
@@ -418,6 +414,104 @@ function PorConfirmar({ filas, pais, gestiones, sp, conVoltyChat }: { filas: Fil
         ))}
       </div>
       <p className="text-xs text-gray-400">Verde: menos de 4 horas · amarillo: 4 a 24 horas · rojo: más de 24 horas sin {etapa === "confirmar" ? "confirmar" : "despachar"}.</p>
+    </div>
+  );
+}
+
+// ---- Centro de novedades ---------------------------------------------------
+
+const BANDEJAS_NOVEDAD = [
+  ["abiertas", "Abiertas"],
+  ["nuevas", "Nuevas sin atender"],
+  ["vencidas", "Próxima acción vencida"],
+  ["cerradas", "Cerradas"],
+] as const;
+
+function CentroNovedades({ filas, sinDropi, pais, sp, transportadoras }: { filas: FilaNovedad[]; sinDropi: PedidoVolty[]; pais: string; sp: Params; transportadoras: string[] }) {
+  const bandeja = BANDEJAS_NOVEDAD.some(([k]) => k === sp.bandeja) ? sp.bandeja! : "abiertas";
+  const abiertas = filas.filter((f) => f.abierta);
+  const cerradas = filas.filter((f) => !f.abierta || f.ficha.estado === "solucionada" || f.ficha.estado === "devolucion");
+  const de: Record<string, FilaNovedad[]> = {
+    abiertas,
+    nuevas: abiertas.filter((f) => f.nueva),
+    vencidas: abiertas.filter((f) => f.vencida),
+    cerradas,
+  };
+  const lista = de[bandeja]
+    .filter((f) => !sp.transp || f.pedido.transportadora === sp.transp)
+    .filter((f) => !sp.grupo || f.ficha.tipo === sp.grupo)
+    .filter((f) => !sp.q || coincide(f.pedido, sp.q));
+
+  // Tiempo hasta la primera acción (de las que ya tienen alguna)
+  const primeras = filas
+    .map((f) => {
+      const h = f.gestion?.historial?.[0]?.fecha;
+      return h ? (Date.parse(h) - Date.parse(f.ficha.detectada)) / 3600e3 : null;
+    })
+    .filter((x): x is number => x !== null && x >= 0);
+  const promedioPrimera = primeras.length ? primeras.reduce((a, b) => a + b, 0) / primeras.length : null;
+  const porTipo = (Object.keys(TIPOS_NOVEDAD) as (keyof typeof TIPOS_NOVEDAD)[])
+    .map((t) => [t, abiertas.filter((f) => f.ficha.tipo === t).length] as const)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const responsables = (process.env.CORREOS_PERMITIDOS ?? "").split(",").map((c) => c.trim()).filter(Boolean);
+
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {[
+          ["Abiertas", String(abiertas.length), ""],
+          ["Nuevas sin atender", String(de.nuevas.length), de.nuevas.length ? "text-red-600" : "text-emerald-600"],
+          ["Próxima acción vencida", String(de.vencidas.length), de.vencidas.length ? "text-amber-600" : ""],
+          ["En manos del cliente / transportadora", `${abiertas.filter((f) => f.ficha.estado === "esperando_cliente").length} / ${abiertas.filter((f) => f.ficha.estado === "esperando_transportadora").length}`, ""],
+          ["Plata en novedad", dinero(abiertas.reduce((a, f) => a + f.pedido.total, 0)), ""],
+          ["Primera atención (promedio)", textoHoras(promedioPrimera), ""],
+        ].map(([t, v, c]) => (
+          <div key={t} className="tarjeta p-4">
+            <div className="text-xs text-gray-500">{t}</div>
+            <div className={`text-xl font-semibold ${c}`}>{v}</div>
+          </div>
+        ))}
+      </div>
+
+      {porTipo.length > 0 && (
+        <div className="flex flex-wrap gap-2 text-xs">
+          <span className="py-1 text-gray-500">Por tipo:</span>
+          {porTipo.map(([t, n]) => (
+            <Link key={t} href={url(sp, { tab: "novedades", grupo: sp.grupo === t ? undefined : t })} className={`rounded-full border px-3 py-1 ${sp.grupo === t ? "border-blue-600 bg-blue-50 text-blue-700" : "border-gray-200 bg-white"}`}>
+              {TIPOS_NOVEDAD[t].nombre} · <b>{n}</b>
+            </Link>
+          ))}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {BANDEJAS_NOVEDAD.map(([k, l]) => (
+          <Link key={k} href={url(sp, { tab: "novedades", bandeja: k })} className={`rounded-xl border px-4 py-2 text-sm ${bandeja === k ? "border-blue-600 bg-blue-600 text-white" : "border-gray-200 bg-white"}`}>
+            {l} {de[k].length}
+          </Link>
+        ))}
+      </div>
+
+      <Filtros sp={{ ...sp, tab: "novedades", bandeja }} transportadoras={transportadoras} />
+
+      <div className="space-y-3">
+        {lista.length === 0 && <div className="tarjeta p-8 text-center text-sm text-emerald-600">✓ No hay novedades en esta bandeja.</div>}
+        {lista.map((f) => <PanelNovedad key={f.pedido.id} f={f} pais={pais} responsables={responsables} />)}
+      </div>
+
+      {sinDropi.length > 0 && bandeja === "abiertas" && (
+        <section className="tarjeta space-y-2 p-4">
+          <h2 className="font-semibold">Novedades en VoltyChat que no encontramos en Dropi ({sinDropi.length})</h2>
+          <p className="text-xs text-gray-500">El teléfono no coincide con ningún pedido de Dropi de esas fechas: revísalas en VoltyChat.</p>
+          {sinDropi.map((v) => (
+            <div key={v.id} className="flex flex-wrap justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm">
+              <span><b>VoltyChat #{v.numero}</b>{v.referencia ? ` · Shopify ${v.referencia}` : ""} · {v.cliente}</span>
+              <span className="text-gray-600">{v.transportadora} · {v.ciudad} · {v.creadoEn.slice(0, 10)}</span>
+            </div>
+          ))}
+        </section>
+      )}
     </div>
   );
 }

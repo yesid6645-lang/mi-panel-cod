@@ -9,6 +9,10 @@ export const TIPOS: Record<TipoNota, string> = {
   descuento: "🏷️ Descuento ofrecido",
   confirmo: "✅ Confirmó",
   cancelo: "❌ Canceló",
+  reprogramado: "📅 Entrega reprogramada",
+  direccion_corregida: "📍 Dirección corregida",
+  solicitud_transportadora: "🚚 Solicitud a la transportadora/Dropi",
+  cambio_novedad: "🔁 Cambio en la novedad",
   nota: "📝 Nota",
 };
 
@@ -29,12 +33,12 @@ function fecha(iso: string, pais: string) {
  * Historial de lo que se hizo con el cliente de un pedido (llamadas,
  * WhatsApp, descuentos…), con un formulario para agregar la siguiente acción.
  */
-export function HistorialGestion({ id, gestion, pais }: { id: string; gestion?: Gestion; pais: string }) {
+export function HistorialGestion({ id, gestion, pais, abierto = false }: { id: string; gestion?: Gestion; pais: string; abierto?: boolean }) {
   const historial = [...(gestion?.historial ?? (gestion?.nota ? [{ fecha: gestion.actualizado, tipo: "nota" as const, texto: gestion.nota }] : []))].reverse();
   const ultima = historial[0];
   const campo = "rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm";
   return (
-    <details className="group rounded-xl border border-gray-100 bg-gray-50/60 text-sm">
+    <details open={abierto} className="group rounded-xl border border-gray-100 bg-gray-50/60 text-sm">
       <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-3 py-2">
         <span className="font-medium">
           Historial ({historial.length})

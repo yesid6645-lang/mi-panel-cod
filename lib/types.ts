@@ -30,6 +30,7 @@ export interface Pedido {
   transportadora: string;
   ciudad: string;
   provincia?: string;
+  direccion?: string; // dirección de entrega que tiene Dropi
   novedad?: string; // texto de la novedad que reporta la transportadora, si hay
   novedadResuelta?: boolean; // Dropi o la transportadora la marcó como solucionada
   volty?: { numero: number; estado: string; referencia?: string }; // su pedido en VoltyChat, si se cruzó
@@ -85,7 +86,52 @@ export interface ConexionMeta {
 export type EstadoGestion = "nuevo" | "en_contacto" | "esperando" | "resuelta";
 
 /** Seguimiento que tú le das a un pedido con alerta (no viene de Dropi). */
-export type TipoNota = "llamada_contesto" | "llamada_no_contesto" | "whatsapp" | "descuento" | "confirmo" | "cancelo" | "nota";
+export type TipoNota =
+  | "llamada_contesto"
+  | "llamada_no_contesto"
+  | "whatsapp"
+  | "descuento"
+  | "confirmo"
+  | "cancelo"
+  | "reprogramado"
+  | "direccion_corregida"
+  | "solicitud_transportadora"
+  | "cambio_novedad" // cambio en la ficha de la novedad (tipo, solución, estado…)
+  | "nota";
+
+export type TipoNovedad =
+  | "direccion" // dirección errada o incompleta
+  | "ausente" // cliente ausente o no contesta
+  | "rechazo" // el cliente no lo quiere recibir
+  | "sin_dinero" // no tiene el dinero
+  | "reprogramar" // pide otra fecha
+  | "zona" // zona de difícil acceso o sin cobertura
+  | "oficina" // debe recoger en oficina
+  | "daño" // paquete dañado, perdido o siniestro
+  | "otro";
+
+export type SolucionNovedad =
+  | "reprogramar"
+  | "corregir_direccion"
+  | "recoge_oficina"
+  | "descuento"
+  | "cambio_destinatario"
+  | "reclamo_transportadora"
+  | "devolver"
+  | "otra";
+
+export type EstadoNovedad = "nueva" | "en_gestion" | "esperando_cliente" | "esperando_transportadora" | "solucionada" | "devolucion";
+
+/** Ficha de una novedad: lo que la operación decide y hace con ella. */
+export interface FichaNovedad {
+  detectada: string; // ISO: cuándo la vio el CRM por primera vez
+  estado: EstadoNovedad;
+  tipo?: TipoNovedad;
+  solucion?: SolucionNovedad;
+  responsable?: string;
+  proximaAccion?: string; // ISO: cuándo volver a revisarla
+  cerrada?: string; // ISO: cuándo se marcó solucionada o devolución
+}
 
 /** Una acción hecha con el cliente: queda en el historial del pedido. */
 export interface NotaGestion {
@@ -99,6 +145,7 @@ export interface Gestion {
   estado: EstadoGestion;
   nota?: string; // última nota (versiones anteriores)
   historial?: NotaGestion[];
+  novedad?: FichaNovedad;
   actualizado: string; // ISO
 }
 
@@ -164,6 +211,7 @@ export interface Tienda {
   shopify?: ConexionShopify;
   voltyToken?: string; // llave vc_live_… de VoltyChat → Configuración → API REST
   voltyResumen?: ResumenVolty; // cifras del período, de la última actualización
+  contadores?: { novedadesNuevas: number; novedadesAbiertas: number; actualizado: string }; // para el menú y las notificaciones
   tasaPauta?: number; // unidades de la moneda de la pauta por 1 de la tienda (p. ej. 3900 COP por USD)
   tasaUsd?: number; // unidades de la moneda de la tienda por 1 USD, para la vista general
   ultimaActualizacion?: { dropi?: string; meta?: string; shopify?: string; volty?: string };
