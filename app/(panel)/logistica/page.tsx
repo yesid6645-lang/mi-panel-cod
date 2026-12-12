@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { leerTienda } from "@/lib/tiendas";
 import { alertas, linkWhatsapp, diasEnEstado, REGLAS, type Alerta } from "@/lib/alertas";
-import type { EstadoGestion, GrupoEstado, Pedido } from "@/lib/types";
+import type { EstadoGestion, Gestion, GrupoEstado, Pedido } from "@/lib/types";
+import { HistorialGestion } from "@/components/HistorialGestion";
 import { dinero } from "@/lib/formato";
 import { BotonActualizar } from "@/components/BotonActualizar";
 import { cambiarGestion } from "./acciones";
 import { cruzar } from "@/lib/shopify";
 import { conVolty, NOMBRE_ESTADO } from "@/lib/volty";
-import { numeroWhatsapp } from "@/lib/paises";
+import { numeroWhatsapp, horasDesde, textoHoras } from "@/lib/paises";
+import type { PedidoVolty } from "@/lib/types";
 import type { PedidoShopify } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -49,13 +51,14 @@ const url = (sp: Params, cambios: Partial<Params>) => {
 
 export default async function Logistica({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
-  const tab = sp.tab === "ordenes" || sp.tab === "shopify" ? sp.tab : "alertas";
+  const tab = ["ordenes", "shopify", "confirmar"].includes(sp.tab ?? "") ? sp.tab! : "alertas";
   // Alertas y órdenes: los últimos 90 días alcanzan (lo más viejo ya terminó)
   const { db, tienda } = await leerTienda(new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10));
   const hoy = new Date().toISOString().slice(0, 10);
   // VoltyChat: cada pedido de Dropi con su pedido en VoltyChat; si allá está en novedad, cuenta como novedad aquí
   const { pedidos, novedadesSinDropi: voltySinDropi } = conVolty(db.pedidos, db.pedidosVolty ?? []);
   const todas = alertas(pedidos, db.gestiones);
+  const porConfirmar = pendientesConfirmar(db.pedidosVolty ?? [], db.pedidos, tienda?.pais ?? "EC");
   // Pedidos de Shopify (últimos 30 días, no cancelados) que no aparecen en Dropi
   const hace30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const sinDropi = cruzar((db.pedidosShopify ?? []).filter((x) => !x.cancelado && x.creadoEn.slice(0, 10) >= hace30), db.pedidos)
@@ -81,6 +84,7 @@ export default async function Logistica({ searchParams }: { searchParams: Promis
 
       <nav className="flex gap-6 border-b border-gray-200 text-sm">
         {[
+          ["confirmar", `Por confirmar (${porConfirmar.filter((x) => x.etapa === "confirmar").length})`],
           ["alertas", `Alertas (${todas.filter((a) => a.bandeja !== "finalizada").length})`],
           ["ordenes", "Todas las órdenes"],
           ...(tienda?.shopify?.dominio ? [["shopify", `Shopify sin Dropi (${sinDropi.length})`]] : []),
@@ -91,7 +95,7 @@ export default async function Logistica({ searchParams }: { searchParams: Promis
         ))}
       </nav>
 
-      {tab === "alertas" && <Alertas todas={todas} sp={sp} transportadoras={transportadoras} pais={tienda?.pais ?? "EC"} />}
+      {tab === "alertas" && <Alertas todas={todas} sp={sp} transportadoras={transportadoras} pais={tienda?.pais ?? "EC"} gestiones={db.gestiones ?? {}} />}
       {tab === "alertas" && voltySinDropi.length > 0 && (
         <section className="tarjeta space-y-2 p-4">
           <h2 className="font-semibold">Novedades en VoltyChat que no encontramos en Dropi ({voltySinDropi.length})</h2>
@@ -103,6 +107,9 @@ export default async function Logistica({ searchParams }: { searchParams: Promis
             </div>
           ))}
         </section>
+      )}
+      {tab === "confirmar" && (
+        <PorConfirmar filas={porConfirmar} pais={tienda?.pais ?? "EC"} gestiones={db.gestiones ?? {}} sp={sp} conVoltyChat={!!tienda?.voltyToken} />
       )}
       {tab === "ordenes" && <Ordenes pedidos={pedidos} sp={sp} transportadoras={transportadoras} />}
       {tab === "shopify" && <SinDropi pedidos={sinDropi} pais={tienda?.pais ?? "EC"} />}
@@ -137,7 +144,7 @@ function Filtros({ sp, transportadoras, conGrupo }: { sp: Params; transportadora
   );
 }
 
-function Alertas({ todas, sp, transportadoras, pais }: { todas: Alerta[]; sp: Params; transportadoras: string[]; pais: string }) {
+function Alertas({ todas, sp, transportadoras, pais, gestiones }: { todas: Alerta[]; sp: Params; transportadoras: string[]; pais: string; gestiones: Record<string, Gestion> }) {
   const bandeja = BANDEJAS.some(([k]) => k === sp.bandeja) ? sp.bandeja! : "porAtender";
   const filtradas = todas
     .filter((a) => bandeja === "todas" || a.bandeja === bandeja)
@@ -192,7 +199,7 @@ function Alertas({ todas, sp, transportadoras, pais }: { todas: Alerta[]; sp: Pa
                   VoltyChat #{a.pedido.volty.numero}{a.pedido.volty.referencia ? ` · ${a.pedido.volty.referencia}` : ""} · {NOMBRE_ESTADO[a.pedido.volty.estado] ?? a.pedido.volty.estado}
                 </div>
               )}
-              {a.gestion.nota && <div className="mt-1 text-xs italic text-gray-500">“{a.gestion.nota}”</div>}
+
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <a href={linkWhatsapp(a.pedido, a.tipo, pais)} target="_blank" rel="noreferrer" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700 hover:bg-emerald-100">
@@ -203,9 +210,11 @@ function Alertas({ todas, sp, transportadoras, pais }: { todas: Alerta[]; sp: Pa
                 <select name="estado" defaultValue={a.gestion.estado} className="rounded-xl border border-gray-200 px-2 py-2 text-sm">
                   {(Object.keys(GESTION) as EstadoGestion[]).map((e) => <option key={e} value={e}>{GESTION[e][0]}</option>)}
                 </select>
-                <input name="nota" defaultValue={a.gestion.nota} placeholder="Nota" className="w-28 rounded-xl border border-gray-200 px-2 py-2 text-sm" />
-                <button className="rounded-xl bg-gray-900 px-3 py-2 text-sm text-white">Guardar</button>
+                <button className="rounded-xl border border-gray-200 px-3 py-2 text-sm hover:bg-gray-50">Cambiar</button>
               </form>
+            </div>
+            <div className="md:col-span-4">
+              <HistorialGestion id={a.pedido.id} gestion={gestiones[a.pedido.id]} pais={pais} />
             </div>
           </div>
         ))}
@@ -288,6 +297,127 @@ function SinDropi({ pedidos, pais }: { pedidos: PedidoShopify[]; pais: string })
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+// ---- Por confirmar ---------------------------------------------------------
+
+interface FilaConfirmar {
+  id: string; // clave del historial
+  etapa: "confirmar" | "sinGuia";
+  estado: string;
+  numero: string; // "VoltyChat #241 · #1232" o la guía/id de Dropi
+  cliente: string;
+  telefono: string;
+  ciudad: string;
+  productos: string;
+  total: number;
+  horas: number | null;
+}
+
+/**
+ * Pedidos que aún no salen: por confirmar y confirmados sin guía. Vienen de
+ * VoltyChat (que sabe cuándo entró el pedido); sin VoltyChat, de los pedidos de
+ * Dropi en "pendiente de confirmación".
+ */
+function pendientesConfirmar(volty: PedidoVolty[], dropi: Pedido[], pais: string): FilaConfirmar[] {
+  const confirmar = ["pendiente_confirmacion", "confirmando"];
+  const sinGuia = ["confirmado", "por_despachar", "sin_guia", "sincronizado"];
+  const filas: FilaConfirmar[] = volty.length
+    ? volty
+        .filter((v) => confirmar.includes(v.estado) || sinGuia.includes(v.estado))
+        .map((v) => ({
+          id: v.id,
+          etapa: confirmar.includes(v.estado) ? "confirmar" : "sinGuia",
+          estado: NOMBRE_ESTADO[v.estado] ?? v.estado,
+          numero: `VoltyChat #${v.numero}${v.referencia ? ` · ${v.referencia}` : ""}`,
+          cliente: v.cliente,
+          telefono: v.telefono,
+          ciudad: v.ciudad,
+          productos: v.productos,
+          total: v.total,
+          horas: horasDesde(v.creadoEn, pais),
+        }))
+    : dropi
+        .filter((p) => p.grupo === "pendiente" && /CONFIRM/i.test(p.estado))
+        .map((p) => ({
+          id: p.id,
+          etapa: "confirmar",
+          estado: p.estado,
+          numero: `Dropi #${p.guia ?? p.id.split("-").pop()}`,
+          cliente: p.cliente,
+          telefono: p.telefono,
+          ciudad: p.ciudad,
+          productos: p.productoNombre + (p.unidades > 1 ? ` x${p.unidades}` : ""),
+          total: p.total,
+          horas: horasDesde(p.creadoEn, pais),
+        }));
+  return filas.sort((a, b) => (b.horas ?? 0) - (a.horas ?? 0));
+}
+
+/** Color según cuánto lleva esperando: más de 4 h atención, más de 24 h urgente. */
+const nivel = (h: number | null) => (h === null ? "" : h >= 24 ? "bg-red-50 text-red-600" : h >= 4 ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700");
+
+function PorConfirmar({ filas, pais, gestiones, sp, conVoltyChat }: { filas: FilaConfirmar[]; pais: string; gestiones: Record<string, Gestion>; sp: Params; conVoltyChat: boolean }) {
+  const etapa = sp.bandeja === "sinGuia" ? "sinGuia" : "confirmar";
+  const lista = filas.filter((f) => f.etapa === etapa).filter((f) => !sp.q || [f.cliente, f.telefono, f.numero, f.productos, f.ciudad].some((x) => x?.toLowerCase().includes(sp.q!.toLowerCase())));
+  const de = (e: string) => filas.filter((f) => f.etapa === e);
+  const urgentes = de(etapa).filter((f) => (f.horas ?? 0) >= 24);
+  const plata = de(etapa).reduce((a, f) => a + f.total, 0);
+  const wa = (f: FilaConfirmar) => {
+    const texto =
+      f.etapa === "confirmar"
+        ? `Hola ${f.cliente.split(" ")[0] || ""} 👋 Recibimos tu pedido (${f.productos}) por ${dinero(f.total)}. ¿Nos confirmas tu dirección para despacharlo hoy?`
+        : `Hola ${f.cliente.split(" ")[0] || ""} 👋 Tu pedido (${f.productos}) ya está confirmado y lo estamos preparando para despacho.`;
+    return `https://wa.me/${numeroWhatsapp(f.telefono, pais)}?text=${encodeURIComponent(texto)}`;
+  };
+  return (
+    <div className="space-y-5">
+      {!conVoltyChat && (
+        <p className="tarjeta p-4 text-sm text-amber-700">Conecta VoltyChat en Tiendas y conexiones para ver todos los pedidos por confirmar con la hora exacta en que entraron. Ahora se muestran los de Dropi.</p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {([["confirmar", "Por confirmar"], ["sinGuia", "Confirmados sin guía"]] as const).map(([k, l]) => (
+          <Link key={k} href={url(sp, { tab: "confirmar", bandeja: k })} className={`rounded-xl border px-4 py-2 text-sm ${etapa === k ? "border-blue-600 bg-blue-600 text-white" : "border-gray-200 bg-white"}`}>
+            {l} {de(k).length}
+          </Link>
+        ))}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="tarjeta p-4"><div className="text-xs text-gray-500">Pedidos</div><div className="text-2xl font-semibold">{de(etapa).length}</div></div>
+        <div className="tarjeta p-4"><div className="text-xs text-gray-500">Plata detenida</div><div className="text-2xl font-semibold">{dinero(plata)}</div></div>
+        <div className="tarjeta p-4"><div className="text-xs text-gray-500">Más de 24 horas</div><div className={`text-2xl font-semibold ${urgentes.length ? "text-red-500" : "text-emerald-600"}`}>{urgentes.length}</div></div>
+      </div>
+      <form action="/logistica" className="flex gap-2">
+        <input type="hidden" name="tab" value="confirmar" />
+        <input type="hidden" name="bandeja" value={etapa} />
+        <input name="q" defaultValue={sp.q} placeholder="Buscar cliente, teléfono, pedido, producto o ciudad…" className="min-w-64 flex-1 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm" />
+        <button className="rounded-xl bg-gray-900 px-4 py-2 text-sm text-white">Buscar</button>
+      </form>
+      <div className="tarjeta divide-y divide-gray-100">
+        {lista.length === 0 && <div className="p-8 text-center text-sm text-emerald-600">✓ No hay pedidos en esta bandeja.</div>}
+        {lista.map((f) => (
+          <div key={f.id} className="space-y-3 p-4">
+            <div className="grid gap-3 md:grid-cols-[1.2fr_1.4fr_auto_auto] md:items-center">
+              <div>
+                <div className="font-medium">{f.cliente || "Sin nombre"}</div>
+                <div className="text-sm text-blue-600">{f.telefono}</div>
+                <div className="text-xs text-gray-400">{f.ciudad}</div>
+              </div>
+              <div>
+                <div className="font-medium">{f.numero} · {dinero(f.total)}</div>
+                <div className="text-sm text-gray-500">{f.productos}</div>
+                <div className="text-xs text-gray-400">{f.estado}</div>
+              </div>
+              <span className={`rounded-full px-3 py-1 text-center text-sm font-medium ${nivel(f.horas)}`}>hace {textoHoras(f.horas)}</span>
+              <a href={wa(f)} target="_blank" rel="noreferrer" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-sm text-emerald-700 hover:bg-emerald-100">WhatsApp</a>
+            </div>
+            <HistorialGestion id={f.id} gestion={gestiones[f.id]} pais={pais} />
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-gray-400">Verde: menos de 4 horas · amarillo: 4 a 24 horas · rojo: más de 24 horas sin {etapa === "confirmar" ? "confirmar" : "despachar"}.</p>
     </div>
   );
 }

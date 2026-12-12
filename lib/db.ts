@@ -17,5 +17,6 @@ export const guardarPedidos: typeof archivo.guardarPedidos = (ps) => almacen().g
 export const guardarPedidosShopify: typeof archivo.guardarPedidosShopify = (ps) => almacen().guardarPedidosShopify(ps);
 export const reemplazarPedidosVolty: typeof archivo.reemplazarPedidosVolty = (id, ps) => almacen().reemplazarPedidosVolty(id, ps);
 export const reemplazarPauta: typeof archivo.reemplazarPauta = (...a) => almacen().reemplazarPauta(...a);
+export const leerGestion: typeof archivo.leerGestion = (id) => almacen().leerGestion(id);
 export const guardarGestion: typeof archivo.guardarGestion = (id, g) => almacen().guardarGestion(id, g);
 export const guardarMeta: typeof archivo.guardarMeta = (m) => almacen().guardarMeta(m);

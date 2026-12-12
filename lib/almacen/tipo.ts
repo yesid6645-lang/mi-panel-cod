@@ -21,6 +21,7 @@ export interface Almacen {
   /** Reemplaza los pedidos de VoltyChat de la tienda (solo se guardan los que siguen activos). */
   reemplazarPedidosVolty(tiendaId: string, ps: PedidoVolty[]): Promise<void>;
   reemplazarPauta(tiendaId: string, desde: string, hasta: string, filas: PautaDia[]): Promise<void>;
+  leerGestion(pedidoId: string): Promise<Gestion | undefined>;
   guardarGestion(pedidoId: string, g: Gestion): Promise<void>;
   guardarMeta(m: ConexionMeta | undefined): Promise<void>;
 }

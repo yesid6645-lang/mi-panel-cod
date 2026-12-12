@@ -69,6 +69,7 @@ export const archivo: Almacen = {
     cambiar((db) => {
       db.pauta = [...db.pauta.filter((x) => x.tiendaId !== tiendaId || x.fecha < desde || x.fecha > hasta), ...filas];
     }),
+  leerGestion: async (id) => (await cargar()).gestiones?.[id],
   guardarGestion: (id, g) => cambiar((db) => void (db.gestiones = { ...db.gestiones, [id]: g })),
   guardarMeta: (m) => cambiar((db) => void (db.meta = m)),
 };

@@ -89,6 +89,10 @@ export const supabase: Almacen = {
       db().from("pauta").insert(l.map((x) => ({ tienda_id: x.tiendaId, fecha: x.fecha, producto_id: x.productoId, datos: x }))),
     );
   },
+  async leerGestion(id) {
+    const filas = revisar(await db().from("gestiones").select("datos").eq("pedido_id", id)) as { datos: Gestion }[];
+    return filas[0]?.datos;
+  },
   async guardarGestion(id, g) {
     revisar(await db().from("gestiones").upsert({ pedido_id: id, datos: g }));
   },

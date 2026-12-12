@@ -74,7 +74,18 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <Kpi ayuda={explicar("publicidad", r)} titulo="Publicidad" valor={dinero(r.publicidad)} nota={r.publicidad ? `ROAS ${veces(r.roas)} · CPA ${dinero(r.cpa)}` : "conecta Meta para ver la pauta"} />
       </section>
 
-      {tienda?.voltyResumen && <EmbudoVolty r={tienda.voltyResumen} enDropi={r.ventas} enDropiValor={r.ingresos} periodo={periodo} />}
+      {tienda && !tienda.voltyToken && (
+        <div className="tarjeta flex flex-wrap items-center justify-between gap-3 border-violet-200 bg-violet-50 p-5 text-sm">
+          <span>
+            <b>Embudo de pedidos:</b> conecta VoltyChat para ver todos los pedidos que entraron (por confirmar, cancelados, en ruta…) con su plata, junto a lo que ya está en Dropi.
+          </span>
+          <Link href="/configuracion" className="rounded-xl bg-violet-600 px-4 py-2 text-white">Conectar VoltyChat</Link>
+        </div>
+      )}
+      {tienda?.voltyToken && !tienda.voltyResumen?.kpis && (
+        <div className="tarjeta p-5 text-sm text-gray-600">Embudo de VoltyChat: dale a <b>↻ Actualizar</b> (arriba a la derecha) para traer las cifras.</div>
+      )}
+      {tienda?.voltyToken && tienda.voltyResumen?.kpis && <EmbudoVolty r={tienda.voltyResumen} enDropi={r.ventas} enDropiValor={r.ingresos} periodo={periodo} />}
 
       <section className="grid gap-4 lg:grid-cols-[2fr_1fr]">
         <div className="tarjeta p-5">

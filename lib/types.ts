@@ -85,9 +85,20 @@ export interface ConexionMeta {
 export type EstadoGestion = "nuevo" | "en_contacto" | "esperando" | "resuelta";
 
 /** Seguimiento que tú le das a un pedido con alerta (no viene de Dropi). */
+export type TipoNota = "llamada_contesto" | "llamada_no_contesto" | "whatsapp" | "descuento" | "confirmo" | "cancelo" | "nota";
+
+/** Una acción hecha con el cliente: queda en el historial del pedido. */
+export interface NotaGestion {
+  fecha: string; // ISO
+  autor?: string; // correo de quien la escribió
+  tipo: TipoNota;
+  texto?: string;
+}
+
 export interface Gestion {
   estado: EstadoGestion;
-  nota?: string;
+  nota?: string; // última nota (versiones anteriores)
+  historial?: NotaGestion[];
   actualizado: string; // ISO
 }
 
