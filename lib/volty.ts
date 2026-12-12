@@ -178,3 +178,16 @@ export function conVolty(pedidos: Pedido[], volty: PedidoVolty[]) {
     novedadesSinDropi: volty.filter((v) => v.estado === "novedad" && !cruzados.has(v.id)),
   };
 }
+
+/** Pone o quita etiquetas a un pedido en VoltyChat (lo mismo que hacerlo en su panel). */
+export async function etiquetarPedidoVolty(t: Tienda, numero: number, poner: string[], quitar: string[] = []) {
+  const res = await fetch(`${BASE}/pedidos/${numero}/etiquetas`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...(t.voltyToken ? { Authorization: `Bearer ${t.voltyToken}` } : {}) },
+    body: JSON.stringify({ poner, quitar }),
+  });
+  if (!res.ok) {
+    const json: any = await res.json().catch(() => ({}));
+    throw new Error(`VoltyChat no aceptó la etiqueta (${res.status}): ${json?.error?.mensaje ?? json?.mensaje ?? ""}`);
+  }
+}

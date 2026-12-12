@@ -162,9 +162,23 @@ export interface FichaConfirmacion {
   proximaAccion?: string; // ISO
 }
 
+export type EstadoValidacion = "pendiente" | "validada" | "pedir_datos" | "no_despachar";
+
+/** Revisión de la dirección antes de despachar a Dropi. */
+export interface FichaValidacion {
+  estado: EstadoValidacion;
+  direccion?: string; // dirección corregida a mano (reemplaza la de Shopify)
+  ciudad?: string;
+  departamento?: string;
+  geo?: import("./validacion").Geocodificacion; // última búsqueda en Google Maps
+  por?: string;
+  fecha?: string;
+}
+
 export interface Gestion {
   estado: EstadoGestion;
   confirmacion?: FichaConfirmacion;
+  validacion?: FichaValidacion;
   nota?: string; // última nota (versiones anteriores)
   historial?: NotaGestion[];
   novedad?: FichaNovedad;
@@ -183,6 +197,10 @@ export interface PedidoShopify {
   telefono: string;
   ciudad: string;
   productos: string; // "Belani x2, Gummys"
+  direccion1?: string; // dirección de envío tal como la escribió el cliente
+  direccion2?: string; // complemento (referencia, apto…)
+  provincia?: string; // departamento
+  nota?: string; // nota del pedido
 }
 
 /** Pedido como lo ve VoltyChat (bot de confirmación y seguimiento por WhatsApp). */

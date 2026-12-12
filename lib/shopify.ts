@@ -5,7 +5,7 @@ import type { Pedido, PedidoShopify, Tienda } from "./types";
 // - app del Dev Dashboard instalada en tu tienda: client id + secret, y el
 //   panel pide un token temporal (24 h) con "client credentials".
 
-const VERSION = process.env.SHOPIFY_API_VERSION ?? "2026-07";
+const VERSION = process.env.SHOPIFY_API_VERSION ?? "2026-10";
 const tokens = new Map<string, { token: string; vence: number }>();
 
 const dominio = (d: string) => d.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
@@ -31,10 +31,10 @@ const CONSULTA = `query($q: String!, $after: String) {
   orders(first: 100, after: $after, query: $q, sortKey: CREATED_AT) {
     pageInfo { hasNextPage endCursor }
     nodes {
-      legacyResourceId name createdAt cancelledAt phone
+      legacyResourceId name createdAt cancelledAt phone note
       totalPriceSet { shopMoney { amount } }
       customer { firstName lastName phone }
-      shippingAddress { name phone city }
+      shippingAddress { name phone city province address1 address2 }
       lineItems(first: 10) { nodes { title quantity } }
     }
   }
@@ -66,6 +66,10 @@ export async function traerPedidosShopify(t: Tienda, desde: string, hasta: strin
         telefono: String(dir.phone ?? o.phone ?? o.customer?.phone ?? ""),
         ciudad: String(dir.city ?? ""),
         productos: o.lineItems.nodes.map((l: any) => (l.quantity > 1 ? `${l.title} x${l.quantity}` : l.title)).join(", "),
+        direccion1: dir.address1 ?? undefined,
+        direccion2: dir.address2 ?? undefined,
+        provincia: dir.province ?? undefined,
+        nota: o.note ?? undefined,
       });
     }
     if (!pagina.pageInfo.hasNextPage) return out;
